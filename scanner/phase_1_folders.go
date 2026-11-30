@@ -303,7 +303,7 @@ func (p *phaseFolders) loadTagsFromFiles(entry *folderEntry, toImport map[string
 		}
 		for filePath, info := range allInfo {
 			md := metadata.New(filePath, info)
-			track := md.ToMediaFile(entry.job.lib, entry.id)
+			track := md.ToMediaFile(p.ctx, entry.job.lib, entry.id)
 			tracks = append(tracks, track)
 			for _, t := range track.Tags.FlattenAll() {
 				uniqueTags[t.ID] = t
@@ -442,6 +442,10 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 		if err := tx.Artwork().DeleteForItems(ctx, model.KindMediaFileArtwork, trackIDs); err != nil {
 			log.Warn(ctx, "Scanner: could not invalidate media_file artwork", err)
 		}
+		// Restart a queued track so an in-flight worker's stale result cannot delete the row.
+		if err := tx.ArtworkQueue().RestartIfQueued(ctx, model.KindMediaFileArtwork, trackIDs...); err != nil {
+			log.Warn(ctx, "Scanner: could not restart queued media_file artwork", err)
+		}
 	}
 
 	// Mark all missing tracks as not available
@@ -495,8 +499,8 @@ func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, 
 		p.state.sendWarning(fmt.Sprintf("Could not reassign annotations from %s to %s ('%s'): %v", prevID, a.ID, a.Name, err))
 	}
 
-	// Keep created_at field from previous instance of the album
-	if err := repo.CopyAttributes(p.ctx, prevID, a.ID, "created_at"); err != nil {
+	// Keep the recently-added timestamps from the previous instance of the album
+	if err := repo.CopyAttributes(p.ctx, prevID, a.ID, "created_at", "birth_time"); err != nil {
 		// Silently ignore when the previous album is not found
 		if !errors.Is(err, model.ErrNotFound) {
 			log.Warn(p.ctx, "Scanner: Could not copy fields", "from", prevID, "to", a.ID, "album", a.Name, err)

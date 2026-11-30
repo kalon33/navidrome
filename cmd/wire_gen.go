@@ -59,7 +59,8 @@ func CreateServer() *server.Server {
 	sqlDB := db.Db()
 	dataStore := persistence.New(sqlDB)
 	broker := events.GetBroker()
-	insights := metrics.GetInstance(dataStore)
+	fFmpeg := ffmpeg.New()
+	insights := metrics.GetInstance(dataStore, fFmpeg)
 	metricsMetrics := metrics.GetPrometheusInstance(dataStore)
 	manager := plugins.GetManager(dataStore, broker, metricsMetrics)
 	podcastPodcast := podcast.New(manager)
@@ -73,7 +74,8 @@ func CreateNativeAPIRouter(ctx context.Context) *nativeapi.Router {
 	share := core.NewShare(dataStore)
 	uploader := artwork.NewUploader(dataStore)
 	playlistsPlaylists := playlists.NewPlaylists(dataStore, uploader)
-	insights := metrics.GetInstance(dataStore)
+	fFmpeg := ffmpeg.New()
+	insights := metrics.GetInstance(dataStore, fFmpeg)
 	broker := events.GetBroker()
 	metricsMetrics := metrics.GetPrometheusInstance(dataStore)
 	modelScanner := scanner.GetInstance(ctx, dataStore, broker, playlistsPlaylists, metricsMetrics)
@@ -203,7 +205,8 @@ func CreateJellyfinDiscovery() *jellyfin.Discovery {
 func CreateInsights() metrics.Insights {
 	sqlDB := db.Db()
 	dataStore := persistence.New(sqlDB)
-	insights := metrics.GetInstance(dataStore)
+	fFmpeg := ffmpeg.New()
+	insights := metrics.GetInstance(dataStore, fFmpeg)
 	return insights
 }
 

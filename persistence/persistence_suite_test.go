@@ -190,10 +190,19 @@ func restrictedFixture(name string) (context.Context, model.Library, model.User)
 	Expect(ur.SetUserLibraries(adminCtx, user.ID, []int{1})).To(Succeed())
 
 	DeferCleanup(func() {
-		_ = NewUserRepository(db).Delete(adminCtx, user.ID)
+		_ = NewUserRepository(db).Delete(adminCtx, user.ID) //nolint:contextcheck // the password key is set up once per process, by a constructor with no ctx
 		_ = NewLibraryRepository(db).(*libraryRepository).delete(adminCtx, squirrel.Eq{"id": lib.ID})
 	})
 	return adminCtx, lib, user
+}
+
+// quoteUserCtx stores an admin user whose id contains a quote and returns ctx logged in as them.
+func quoteUserCtx(ctx context.Context) context.Context {
+	user := model.User{ID: "o'neil", UserName: "o'neil", IsAdmin: true}
+	ur := NewUserRepository(GetDBXBuilder())
+	Expect(ur.Put(ctx, &user)).To(Succeed())
+	DeferCleanup(func() { _ = ur.Delete(ctx, user.ID) })
+	return request.WithUser(ctx, user)
 }
 
 var _ = BeforeSuite(func() {

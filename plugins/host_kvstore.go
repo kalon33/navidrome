@@ -70,7 +70,7 @@ func newKVStoreService(ctx context.Context, pluginName string, perm *KVStorePerm
 	db.SetMaxIdleConns(1)
 
 	// Apply schema migrations
-	if err := createKVStoreSchema(db); err != nil {
+	if err := createKVStoreSchema(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrating kvstore schema: %w", err)
 	}
@@ -91,8 +91,8 @@ func newKVStoreService(ctx context.Context, pluginName string, perm *KVStorePerm
 
 // createKVStoreSchema applies schema migrations to the kvstore database.
 // New migrations must be appended at the end of the slice.
-func createKVStoreSchema(db *sql.DB) error {
-	return migrateDB(db, []string{
+func createKVStoreSchema(ctx context.Context, db *sql.DB) error {
+	return migrateDB(ctx, db, []string{
 		`CREATE TABLE IF NOT EXISTS kvstore (
 			key TEXT PRIMARY KEY NOT NULL,
 			value BLOB NOT NULL,
@@ -102,6 +102,7 @@ func createKVStoreSchema(db *sql.DB) error {
 		)`,
 		`ALTER TABLE kvstore ADD COLUMN expires_at DATETIME DEFAULT NULL`,
 		`CREATE INDEX idx_kvstore_expires_at ON kvstore(expires_at)`,
+		`UPDATE kvstore SET size = length(CAST(key AS BLOB)) + length(value)`,
 	})
 }
 
@@ -142,7 +143,7 @@ func (s *kvstoreServiceImpl) setValue(ctx context.Context, key string, value []b
 		return fmt.Errorf("key exceeds maximum length of %d bytes", maxKeyLength)
 	}
 
-	newValueSize := int64(len(value))
+	newValueSize := int64(len(key) + len(value))
 
 	// Get current size of this key (if it exists and not expired) to calculate delta
 	var oldSize int64

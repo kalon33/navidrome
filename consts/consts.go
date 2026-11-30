@@ -20,6 +20,8 @@ const (
 	LastScanErrorKey              = "LastScanError"
 	LastScanTypeKey               = "LastScanType"
 	LastScanStartTimeKey          = "LastScanStartTime"
+	LastFullScanDurationKey       = "LastFullScanDuration"
+	LastQuickScanDurationKey      = "LastQuickScanDuration"
 	LastDBAnalyzeAtKey            = "LastDBAnalyzeAt"
 	LastDBAnalyzeAttemptAtKey     = "LastDBAnalyzeAttemptAt"
 	DBAnalyzePendingKey           = "DBAnalyzePending"
@@ -158,7 +160,7 @@ const (
 
 const (
 	//DefaultAlbumPID = "album_legacy"
-	DefaultAlbumPID = "musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
+	DefaultAlbumPID = "musicbrainz_albumid|albumartistid,album,albumversion"
 	DefaultTrackPID = "musicbrainz_trackid|albumid,discnumber,tracknumber,title"
 )
 
@@ -173,6 +175,12 @@ const (
 	PurgeMissingNever  = "never"
 	PurgeMissingAlways = "always"
 	PurgeMissingFull   = "full"
+)
+
+const (
+	RecentlyAddedByScan    = "scan"
+	RecentlyAddedByBirth   = "birth"
+	RecentlyAddedByModTime = "modtime"
 )
 
 var (

@@ -215,7 +215,7 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				for _, artist := range allArtists {
 					// Check if artist is associated with rock library
 					var count int64
-					err := db.Db().QueryRow(
+					err := db.Db().QueryRowContext(ctx,
 						"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 						lib1.ID, artist.ID,
 					).Scan(&count)
@@ -225,7 +225,7 @@ var _ = Describe("Scanner - Multi-Library", func() {
 					}
 
 					// Check if artist is associated with jazz library
-					err = db.Db().QueryRow(
+					err = db.Db().QueryRowContext(ctx,
 						"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 						lib2.ID, artist.ID,
 					).Scan(&count)
@@ -361,7 +361,7 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				jeffID := jeffArtists[0].ID
 
 				// Check rock library association
-				err = db.Db().QueryRow(
+				err = db.Db().QueryRowContext(ctx,
 					"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 					lib1.ID, jeffID,
 				).Scan(&rockCount)
@@ -369,7 +369,7 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				Expect(rockCount).To(Equal(int64(1)))
 
 				// Check jazz library association
-				err = db.Db().QueryRow(
+				err = db.Db().QueryRowContext(ctx,
 					"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 					lib2.ID, jeffID,
 				).Scan(&jazzCount)
@@ -811,6 +811,77 @@ var _ = Describe("Scanner - Multi-Library", func() {
 			lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "unset")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lastError).To(BeEmpty())
+		})
+
+		Describe("scan durations", func() {
+			const unchanged = "1h0m0s"
+			full := func() { Expect(runScanner(ctx, true)).To(Succeed()) }
+			quick := func() { Expect(runScanner(ctx, false)).To(Succeed()) }
+			selective := func(fullScan bool) func() {
+				return func() {
+					_, err := s.ScanFolders(ctx, fullScan, []model.ScanTarget{{LibraryID: lib1.ID, FolderPath: "AC-DC"}})
+					Expect(err).ToNot(HaveOccurred())
+				}
+			}
+			interrupted := func(fullScan bool) func() {
+				return func() {
+					_, err := db.Db().ExecContext(ctx,
+						"UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = ? WHERE id = ?",
+						time.Now().Add(-time.Hour), fullScan, lib1.ID)
+					Expect(err).ToNot(HaveOccurred())
+				}
+			}
+			brokenLibrary := func() {
+				broken := model.Library{Name: "Broken", Path: "unregistered:///music"}
+				Expect(ds.Library().Put(ctx, &broken)).To(Succeed())
+			}
+
+			BeforeEach(func() {
+				rock := template(_t{"albumartist": "AC/DC", "album": "Back in Black", "year": 1980, "genre": "Rock"})
+				_ = createFS("rock", fstest.MapFS{
+					"AC-DC/Back in Black/01 - Hells Bells.mp3": rock(track(1, "Hells Bells")),
+				})
+			})
+
+			DescribeTable("which duration a scan saves",
+				func(setup, scan func(), savedKey string) {
+					if setup != nil {
+						setup()
+					}
+					for _, key := range []string{consts.LastFullScanDurationKey, consts.LastQuickScanDurationKey} {
+						Expect(ds.Property().Put(ctx, key, unchanged)).To(Succeed())
+					}
+
+					scan()
+
+					for _, key := range []string{consts.LastFullScanDurationKey, consts.LastQuickScanDurationKey} {
+						value, _ := ds.Property().DefaultGet(ctx, key, "")
+						if key != savedKey {
+							Expect(value).To(Equal(unchanged), key)
+							continue
+						}
+						duration, err := time.ParseDuration(value)
+						Expect(err).ToNot(HaveOccurred(), key)
+						Expect(duration).To(BeNumerically("<", time.Hour), key)
+					}
+				},
+				Entry("a full scan saves the full duration", nil, full, consts.LastFullScanDurationKey),
+				Entry("a quick scan saves the quick duration", nil, quick, consts.LastQuickScanDurationKey),
+				Entry("a selective full scan saves neither", nil, selective(true), ""),
+				Entry("a selective quick scan saves neither", nil, selective(false), ""),
+				Entry("a full scan that resumes an interrupted scan saves neither", interrupted(true), full, ""),
+				Entry("a quick scan that resumes an interrupted full scan saves neither", interrupted(true), quick, ""),
+				Entry("a quick scan that resumes an interrupted quick scan saves neither", interrupted(false), quick, ""),
+				Entry("a full scan with a library that fails saves neither", brokenLibrary, func() { _ = runScanner(ctx, true) }, ""),
+				Entry("a quick scan with a library that fails saves neither", brokenLibrary, func() { _ = runScanner(ctx, false) }, ""),
+				Entry("a quick scan with a library that cannot start saves neither",
+					func() { spy.failLibraryGetID = lib2.ID }, quick, ""),
+				Entry("a quick scan that rescans a library after a PID change saves neither", func() {
+					full()
+					lib2.PIDAlbum = "folder"
+					Expect(ds.Library().Put(ctx, &lib2)).To(Succeed())
+				}, quick, ""),
+			)
 		})
 	})
 

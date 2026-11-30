@@ -37,7 +37,7 @@ var _ = Describe("serveIndex", func() {
 	})
 
 	It("adds app_config to index.html", func() {
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, nil)(w, r)
@@ -48,7 +48,7 @@ var _ = Describe("serveIndex", func() {
 	})
 
 	It("sets firstTime = true when User table is empty", func() {
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, nil)(w, r)
@@ -59,7 +59,7 @@ var _ = Describe("serveIndex", func() {
 
 	It("sets firstTime = false when User table is not empty", func() {
 		Expect(ds.User().Put(ctx, &model.User{UserName: "johndoe"})).To(Succeed())
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, nil)(w, r)
@@ -71,7 +71,7 @@ var _ = Describe("serveIndex", func() {
 	DescribeTable("sets configuration values",
 		func(configSetter func(*conf.Options), configKey string, expectedValue any) {
 			conf.Update(configSetter)
-			r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
 			serveIndex(ds, fs, nil, nil)(w, r)
@@ -122,7 +122,7 @@ var _ = Describe("serveIndex", func() {
 		conf.Update(func(c *conf.Options) {
 			c.UIWelcomeMessage = `&lt;img src=x onerror=alert(1)&gt;&lt;b&gt;Hello&lt;/b&gt;`
 		})
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, nil)(w, r)
@@ -134,7 +134,7 @@ var _ = Describe("serveIndex", func() {
 
 	DescribeTable("sets other UI configuration values",
 		func(configKey string, expectedValueFunc func() any) {
-			r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
 			serveIndex(ds, fs, nil, nil)(w, r)
@@ -158,7 +158,7 @@ var _ = Describe("serveIndex", func() {
 			When("it is the default URL", func() {
 				It("points to the default URL", func() {
 					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURL })
-					r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 					w := httptest.NewRecorder()
 
 					serveIndex(ds, fs, nil, nil)(w, r)
@@ -170,7 +170,7 @@ var _ = Describe("serveIndex", func() {
 			When("it is the default offline URL", func() {
 				It("points to the offline URL", func() {
 					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURLOffline })
-					r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 					w := httptest.NewRecorder()
 
 					serveIndex(ds, fs, nil, nil)(w, r)
@@ -182,7 +182,7 @@ var _ = Describe("serveIndex", func() {
 			When("it is a custom URL", func() {
 				It("points to the offline URL", func() {
 					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = "https://example.com/images/1.jpg" })
-					r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 					w := httptest.NewRecorder()
 
 					serveIndex(ds, fs, nil, nil)(w, r)
@@ -199,7 +199,7 @@ var _ = Describe("serveIndex", func() {
 			When("it is the default URL", func() {
 				It("points to the default URL with BaseURL prefix", func() {
 					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURL })
-					r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 					w := httptest.NewRecorder()
 
 					serveIndex(ds, fs, nil, nil)(w, r)
@@ -211,7 +211,7 @@ var _ = Describe("serveIndex", func() {
 			When("it is the default offline URL", func() {
 				It("points to the offline URL", func() {
 					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURLOffline })
-					r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 					w := httptest.NewRecorder()
 
 					serveIndex(ds, fs, nil, nil)(w, r)
@@ -223,7 +223,7 @@ var _ = Describe("serveIndex", func() {
 			When("it is a custom URL", func() {
 				It("points to the offline URL", func() {
 					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = "https://example.com/images/1.jpg" })
-					r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 					w := httptest.NewRecorder()
 
 					serveIndex(ds, fs, nil, nil)(w, r)
@@ -238,14 +238,16 @@ var _ = Describe("serveIndex", func() {
 
 var _ = Describe("podcastEnabled appConfig", func() {
 	var ds model.DataStore
+	var ctx context.Context
 	fs := os.DirFS("tests/fixtures")
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
 	})
 
 	It("is false when no podcast engine is provided", func() {
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, nil)(w, r)
@@ -255,7 +257,7 @@ var _ = Describe("podcastEnabled appConfig", func() {
 	})
 
 	It("is false when the engine reports no provider", func() {
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, &fakePodcastEngine{hasProvider: false})(w, r)
@@ -265,7 +267,7 @@ var _ = Describe("podcastEnabled appConfig", func() {
 	})
 
 	It("is true when the engine reports a provider", func() {
-		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
 		serveIndex(ds, fs, nil, &fakePodcastEngine{hasProvider: true})(w, r)
@@ -276,6 +278,7 @@ var _ = Describe("podcastEnabled appConfig", func() {
 })
 
 var _ = Describe("addShareData", func() {
+	var ctx context.Context
 	var (
 		r         *http.Request
 		data      map[string]any
@@ -283,8 +286,9 @@ var _ = Describe("addShareData", func() {
 	)
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		data = make(map[string]any)
-		r = httptest.NewRequest(http.MethodGet, "/", nil)
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
 	})
 
 	Context("when shareInfo is nil or has an empty ID", func() {

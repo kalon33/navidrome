@@ -66,7 +66,7 @@ var _ = Describe("Browsing", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
-		auth.Init(ds)
+		auth.Init(ctx, ds)
 		api = &Router{ds: ds}
 	})
 
@@ -76,7 +76,7 @@ var _ = Describe("Browsing", func() {
 			ctx := contextWithUser(ctx, "user-id", 1, 2, 3)
 
 			// Create request
-			r := httptest.NewRequest(http.MethodGet, "/rest/getMusicFolders", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getMusicFolders", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -100,7 +100,7 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 1)
 
 			// Create request with musicFolderId=2 (not accessible)
-			r := httptest.NewRequest(http.MethodGet, "/rest/getIndexes?musicFolderId=2", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getIndexes?musicFolderId=2", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -117,7 +117,7 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 2, 3)
 
 			// Create request without musicFolderId
-			r := httptest.NewRequest(http.MethodGet, "/rest/getIndexes", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getIndexes", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -138,7 +138,7 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 1)
 
 			// Create request with musicFolderId=3 (not accessible)
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtists?musicFolderId=3", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtists?musicFolderId=3", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -155,7 +155,7 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 1, 2)
 
 			// Create request without musicFolderId
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtists", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtists", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -172,7 +172,7 @@ var _ = Describe("Browsing", func() {
 	Describe("GetAlbumInfo", func() {
 		It("emits image URLs when the album artwork is unresolved", func() {
 			api.provider = &fakeInfoProvider{album: &model.Album{ID: "al-1"}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
 			resp, err := api.GetAlbumInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.AlbumInfo.SmallImageUrl).ToNot(BeEmpty())
@@ -180,7 +180,7 @@ var _ = Describe("Browsing", func() {
 		})
 		It("omits image URLs when the album artwork is known absent", func() {
 			api.provider = &fakeInfoProvider{album: &model.Album{ID: "al-1", ImageAbsent: true}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
 			resp, err := api.GetAlbumInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.AlbumInfo.SmallImageUrl).To(BeEmpty())
@@ -192,7 +192,7 @@ var _ = Describe("Browsing", func() {
 	Describe("GetSimilarSongs", func() {
 		It("returns an empty result for podcast episode ids instead of an error", func() {
 			api = &Router{ds: ds}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getSimilarSongs?id=ep-1&count=10", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getSimilarSongs?id=ep-1&count=10", nil)
 			resp, err := api.GetSimilarSongs(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.SimilarSongs).ToNot(BeNil())
@@ -219,7 +219,7 @@ var _ = Describe("Browsing", func() {
 					Status: capabilities.PodcastStatusCompleted,
 				},
 			}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getSong?id=ep-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getSong?id=ep-1", nil)
 			resp, err := api.GetSong(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.Song).ToNot(BeNil())
@@ -234,7 +234,7 @@ var _ = Describe("Browsing", func() {
 
 		It("returns not-found when no podcast provider is configured for ep- ids", func() {
 			api = &Router{ds: ds}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getSong?id=ep-missing", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getSong?id=ep-missing", nil)
 			_, err := api.GetSong(r)
 			Expect(err).To(HaveOccurred())
 		})
@@ -243,14 +243,14 @@ var _ = Describe("Browsing", func() {
 	Describe("GetAlbum / GetArtist with empty id", func() {
 		It("returns not-found for an empty album id without an error log", func() {
 			api = &Router{ds: ds}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getAlbum?id=", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getAlbum?id=", nil)
 			_, err := api.GetAlbum(r)
 			Expect(err).To(HaveOccurred())
 		})
 
 		It("returns not-found for an empty artist id without an error log", func() {
 			api = &Router{ds: ds}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtist?id=", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtist?id=", nil)
 			_, err := api.GetArtist(r)
 			Expect(err).To(HaveOccurred())
 		})
@@ -279,14 +279,14 @@ var _ = Describe("Browsing", func() {
 	Describe("GetArtistInfo", func() {
 		It("emits image URLs when the artist artwork is unresolved", func() {
 			api.provider = &fakeInfoProvider{artist: &model.Artist{ID: "ar-1"}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
 			resp, err := api.GetArtistInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo.SmallImageUrl).ToNot(BeEmpty())
 		})
 		It("omits image URLs when the artist artwork is known absent", func() {
 			api.provider = &fakeInfoProvider{artist: &model.Artist{ID: "ar-1", ImageAbsent: true}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
 			resp, err := api.GetArtistInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo.SmallImageUrl).To(BeEmpty())
@@ -304,7 +304,7 @@ var _ = Describe("Browsing", func() {
 		})
 
 		It("GetArtistInfo omits the artistImageUrl only for the artist not in the library", func() {
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo?id=ar-1&includeNotPresent=true", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo?id=ar-1&includeNotPresent=true", nil)
 			resp, err := api.GetArtistInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo.SimilarArtist).To(HaveLen(2))
@@ -315,7 +315,7 @@ var _ = Describe("Browsing", func() {
 		})
 
 		It("GetArtistInfo2 omits the artistImageUrl only for the artist not in the library", func() {
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo2?id=ar-1&includeNotPresent=true", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo2?id=ar-1&includeNotPresent=true", nil)
 			resp, err := api.GetArtistInfo2(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo2.SimilarArtist).To(HaveLen(2))

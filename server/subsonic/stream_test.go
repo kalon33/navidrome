@@ -62,7 +62,7 @@ func newStreamRequest(method, endpoint string, params ...string) *http.Request {
 	for i := 0; i < len(params); i += 2 {
 		v.Set(params[i], params[i+1])
 	}
-	r := httptest.NewRequest(method, "/rest/"+endpoint+"?"+v.Encode(), nil)
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, "/rest/"+endpoint+"?"+v.Encode(), nil)
 	return r
 }
 
