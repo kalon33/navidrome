@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	extism "github.com/extism/go-sdk"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
@@ -20,6 +19,7 @@ import (
 	"github.com/navidrome/navidrome/core/podcast"
 	"github.com/navidrome/navidrome/core/scrobbler"
 	"github.com/navidrome/navidrome/core/sonic"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/events"
@@ -607,7 +607,7 @@ func (m *Manager) UnloadDisabledPlugins(ctx context.Context) {
 
 	// Get all disabled plugins from the database
 	plugins, err := repo.GetAll(adminCtx, model.QueryOptions{
-		Filters: squirrel.Eq{"enabled": false},
+		Filters: sqlb.Eq{"enabled": false},
 	})
 	if err != nil {
 		log.Error(ctx, "Failed to get disabled plugins", err)
