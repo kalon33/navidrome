@@ -7,7 +7,6 @@ import (
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type scrobbleRepository struct {
@@ -30,18 +29,16 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 		Where(Eq{"scrobbles.user_id": user.ID})
 }
 
-func NewScrobbleRepository(db dbx.Builder) model.ScrobbleRepository {
-	r := &scrobbleRepository{}
-	r.db = db
-	r.tableName = "scrobbles"
-	r.registerModel(&model.Scrobble{}, map[string]filterFunc{
-		"from": fromTs,
-		"to":   toTs,
-	})
-	r.setSortMappings(map[string]SQL{
-		"submission_time": "submission_time",
-	})
-	return r
+func newScrobbleRepository(db DBTX) model.ScrobbleRepository {
+	return &scrobbleRepository{newRepository[model.Scrobble](db, "scrobbles", tableConfig{
+		filters: map[string]filterFunc{
+			"from": fromTs,
+			"to":   toTs,
+		},
+		sorts: map[string]SQL{
+			"submission_time": "submission_time",
+		},
+	})}
 }
 
 func (r *scrobbleRepository) RecordScrobble(ctx context.Context, mediaFileID string, submissionTime time.Time) error {
@@ -66,16 +63,13 @@ func (r *scrobbleRepository) Count(ctx context.Context, options ...rest.QueryOpt
 
 func (r *scrobbleRepository) Get(ctx context.Context, id string) (*model.Scrobble, error) {
 	sel := r.baseQuery(ctx).Where(Eq{"id": id})
-	var res model.Scrobble
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Scrobble](ctx, sel)
 	return &res, err
 }
 
 func (r *scrobbleRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Scrobbles, error) {
 	sel := r.baseQuery(ctx, options...)
-	var scrobbles model.Scrobbles
-	err := r.queryAll(ctx, sel, &scrobbles)
-	return scrobbles, err
+	return r.queryAll[model.Scrobbles](ctx, sel)
 }
 
 func (r *scrobbleRepository) Read(ctx context.Context, id string) (*model.Scrobble, error) {

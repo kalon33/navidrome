@@ -311,10 +311,10 @@ var _ = Describe("FTS5 Integration Search", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-		conn := GetDBXBuilder()
-		mr = NewMediaFileRepository(conn)
-		alr = NewAlbumRepository(conn)
-		arr = NewArtistRepository(conn)
+		conn := testDB()
+		mr = newSQLStore(conn).MediaFile()
+		alr = newSQLStore(conn).Album()
+		arr = newSQLStore(conn).Artist()
 	})
 
 	Describe("MediaFile search", func() {
@@ -435,7 +435,7 @@ var _ = Describe("FTS5 Integration Search", func() {
 			// Registered before the inserts so a mid-loop failure cannot leak corpus rows.
 			DeferCleanup(func() {
 				// library_artist rows are removed by the artist_id ON DELETE CASCADE FK.
-				_, err := GetDBXBuilder().NewQuery("DELETE FROM artist WHERE id LIKE 'fts-rank-%'").Execute()
+				_, err := sqlb.Expr("DELETE FROM artist WHERE id LIKE 'fts-rank-%'").Exec(ctx, testDB())
 				Expect(err).ToNot(HaveOccurred())
 			})
 			// Corpus has no competing exact-word names ("Mo X"): exact-vs-exact order depends

@@ -22,23 +22,9 @@ const integrityCheckMaxIssues = 100
 // IntegrityCheck runs PRAGMA integrity_check and returns the problems it reports, or
 // an empty slice when healthy. The second value marks a list that was cut short.
 func IntegrityCheck(ctx context.Context, database *sql.DB) ([]string, bool, error) {
-	rows, err := database.QueryContext(ctx,
-		string("PRAGMA integrity_check("+sqlb.Int(integrityCheckMaxIssues+1)+")"))
+	issues, err := sqlb.Expr("PRAGMA integrity_check(" + sqlb.Int(integrityCheckMaxIssues+1) + ")").Column[string](ctx, database)
 	if err != nil {
 		return nil, false, fmt.Errorf("running integrity_check: %w", err)
-	}
-	defer rows.Close()
-
-	var issues []string
-	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
-			return nil, false, fmt.Errorf("reading integrity_check results: %w", err)
-		}
-		issues = append(issues, line)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("reading integrity_check results: %w", err)
 	}
 	if len(issues) == 1 && issues[0] == "ok" {
 		return nil, false, nil
@@ -56,26 +42,14 @@ type FKViolation struct {
 	Count  int64
 }
 
+const foreignKeyCheckSQL = `SELECT "table", "parent", count(*) AS count FROM pragma_foreign_key_check GROUP BY "table", "parent"`
+
 // ForeignKeyCheck runs PRAGMA foreign_key_check, aggregated per (table, parent) pair
 // because the raw pragma emits one row per orphan, unbounded on a large library.
 func ForeignKeyCheck(ctx context.Context, database *sql.DB) ([]FKViolation, error) {
-	rows, err := database.QueryContext(ctx,
-		`SELECT "table", "parent", count(*) FROM pragma_foreign_key_check GROUP BY "table", "parent"`)
+	violations, err := sqlb.Expr(foreignKeyCheckSQL).All[[]FKViolation](ctx, database)
 	if err != nil {
 		return nil, fmt.Errorf("running foreign_key_check: %w", err)
-	}
-	defer rows.Close()
-
-	var violations []FKViolation
-	for rows.Next() {
-		var v FKViolation
-		if err := rows.Scan(&v.Table, &v.Parent, &v.Count); err != nil {
-			return nil, fmt.Errorf("reading foreign_key_check results: %w", err)
-		}
-		violations = append(violations, v)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading foreign_key_check results: %w", err)
 	}
 	return violations, nil
 }
@@ -94,21 +68,12 @@ func IsFTSCorruptionOnly(issues []string) bool {
 	return true
 }
 
-// execer is the subset of *sql.DB and *sql.Tx that verifyFTS needs.
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-// VerifyFTS runs the FTS5 'integrity-check' command on each search table. Unlike a
+// verifyFTS runs the FTS5 'integrity-check' command on each search table. Unlike a
 // full PRAGMA integrity_check, it reads only the FTS indexes, not the whole database.
-func VerifyFTS(ctx context.Context, database *sql.DB) error {
-	return verifyFTS(ctx, database)
-}
-
-func verifyFTS(ctx context.Context, database execer) error {
+func verifyFTS(ctx context.Context, database sqlb.DBTX) error {
 	for _, table := range ftsTables {
 		stmt := "INSERT INTO " + table + "(" + table + ") VALUES('integrity-check')"
-		if _, err := database.ExecContext(ctx, string(stmt)); err != nil {
+		if _, err := sqlb.Expr(stmt).Exec(ctx, database); err != nil {
 			return fmt.Errorf("verifying %s: %w", table, err)
 		}
 	}
@@ -129,9 +94,8 @@ func requireFTSMigration(ctx context.Context, database *sql.DB) error {
 	if !migrated {
 		return errNotMigrated
 	}
-	var applied int
-	if err := database.QueryRowContext(ctx,
-		"SELECT count(*) FROM goose_db_version WHERE version_id = ?", ftsSearchMigration).Scan(&applied); err != nil {
+	applied, err := sqlb.Expr("SELECT count(*) FROM goose_db_version WHERE version_id = ?", ftsSearchMigration).Value[int](ctx, database)
+	if err != nil {
 		return fmt.Errorf("checking FTS migration status: %w", err)
 	}
 	if applied == 0 {
@@ -149,12 +113,6 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 		return err
 	}
 
-	tx, err := database.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("starting FTS rebuild transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	var stmts []sqlb.SQL
 	for _, table := range ftsTables {
 		for _, suffix := range ftsTriggerSuffixes {
@@ -163,18 +121,17 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 		stmts = append(stmts, "DROP TABLE IF EXISTS "+table)
 	}
 	stmts = append(stmts, ftsSchemaDDL...)
-	for _, stmt := range stmts {
-		if _, err := tx.ExecContext(ctx, string(stmt)); err != nil {
-			return fmt.Errorf("rebuilding FTS schema: %w", err)
+	return sqlb.InTx(ctx, database, func(tx sqlb.DBTX) error {
+		for _, stmt := range stmts {
+			if _, err := sqlb.Expr(stmt).Exec(ctx, tx); err != nil {
+				return fmt.Errorf("rebuilding FTS schema: %w", err)
+			}
 		}
-	}
-	if err := verifyFTS(ctx, tx); err != nil {
-		return fmt.Errorf("the rebuilt search index did not verify: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing FTS rebuild: %w", err)
-	}
-	return nil
+		if err := verifyFTS(ctx, tx); err != nil {
+			return fmt.Errorf("the rebuilt search index did not verify: %w", err)
+		}
+		return nil
+	})
 }
 
 // ftsSchemaDDL must reproduce what the full migration chain produces, not what any

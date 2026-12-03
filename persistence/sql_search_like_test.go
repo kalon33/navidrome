@@ -107,8 +107,8 @@ var _ = Describe("Legacy Integration Search", func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 		conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 
-		conn := GetDBXBuilder()
-		mr = NewMediaFileRepository(conn)
+		conn := testDB()
+		mr = newSQLStore(conn).MediaFile()
 	})
 
 	It("returns results using legacy LIKE-based search", func() {

@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fatih/structs"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
@@ -21,16 +20,20 @@ import (
 
 const annotationTable = "annotation"
 
+// annotations is the part for a table whose rows users can star, rate and play. The table needs an
+// average_rating column.
+type annotations struct{ sqlRepository }
+
 // annotationColumns are the columns withAnnotation's LEFT JOIN contributes, derived from
 // model.Annotations so the set tracks schema changes. average_rating is excluded: it lives on the
 // base table, not the annotation join.
 var annotationColumns = sync.OnceValue(func() map[string]struct{} {
 	cols := map[string]struct{}{}
-	for name := range structs.Map(model.Annotations{}) {
+	for _, name := range ColumnsOf[model.Annotations]() {
 		if name == "average_rating" {
 			continue
 		}
-		cols[name] = struct{}{}
+		cols[string(name)] = struct{}{}
 	}
 	return cols
 })
@@ -60,7 +63,8 @@ func filtersNeedAnnotation(query SelectBuilder) bool {
 	return annotationColumnRE().MatchString(string(sql))
 }
 
-func (r sqlRepository) withAnnotation(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
+// withAnnotation adds the logged-in user's stars, rating and plays. idField is the item id in query.
+func (r annotations) withAnnotation(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
 	userID := loggedUser(ctx).ID
 	if userID == invalidUserId {
 		return query.Columns(r.tableName + ".average_rating")
@@ -107,7 +111,7 @@ func annotationBoolFilter(field SQL) filterFunc {
 	}
 }
 
-func (r sqlRepository) annId(ctx context.Context, itemID ...string) And {
+func (r annotations) annId(ctx context.Context, itemID ...string) And {
 	userID := loggedUser(ctx).ID
 	return And{
 		Eq{annotationTable + ".user_id": userID},
@@ -116,7 +120,7 @@ func (r sqlRepository) annId(ctx context.Context, itemID ...string) And {
 	}
 }
 
-func (r sqlRepository) annUpsert(ctx context.Context, values map[SQL]any, itemIDs ...string) error {
+func (r annotations) annUpsert(ctx context.Context, values map[SQL]any, itemIDs ...string) error {
 	upd := Update(annotationTable).Where(r.annId(ctx, itemIDs...))
 	for f, v := range values {
 		upd = upd.Set(f, v)
@@ -138,12 +142,12 @@ func (r sqlRepository) annUpsert(ctx context.Context, values map[SQL]any, itemID
 	return err
 }
 
-func (r sqlRepository) SetStar(ctx context.Context, starred bool, ids ...string) error {
+func (r annotations) SetStar(ctx context.Context, starred bool, ids ...string) error {
 	starredAt := time.Now()
 	return r.annUpsert(ctx, map[SQL]any{"starred": starred, "starred_at": starredAt}, ids...)
 }
 
-func (r sqlRepository) SetRating(ctx context.Context, rating int, itemID string) error {
+func (r annotations) SetRating(ctx context.Context, rating int, itemID string) error {
 	ratedAt := time.Now()
 	err := r.annUpsert(ctx, map[SQL]any{"rating": rating, "rated_at": ratedAt}, itemID)
 	if err != nil {
@@ -152,7 +156,7 @@ func (r sqlRepository) SetRating(ctx context.Context, rating int, itemID string)
 	return r.updateAvgRating(ctx, itemID)
 }
 
-func (r sqlRepository) updateAvgRating(ctx context.Context, itemID string) error {
+func (r annotations) updateAvgRating(ctx context.Context, itemID string) error {
 	upd := Update(r.tableName).
 		Where(Eq{"id": itemID}).
 		Set("average_rating", Expr(
@@ -163,7 +167,7 @@ func (r sqlRepository) updateAvgRating(ctx context.Context, itemID string) error
 	return err
 }
 
-func (r sqlRepository) IncPlayCount(ctx context.Context, itemID string, ts time.Time) error {
+func (r annotations) IncPlayCount(ctx context.Context, itemID string, ts time.Time) error {
 	upd := Update(annotationTable).Where(r.annId(ctx, itemID)).
 		Set("play_count", Expr("play_count+1")).
 		Set("play_date", Expr("max(ifnull(play_date,''),?)", ts))
@@ -186,7 +190,7 @@ func (r sqlRepository) IncPlayCount(ctx context.Context, itemID string, ts time.
 	return err
 }
 
-func (r sqlRepository) ReassignAnnotation(ctx context.Context, prevID string, newID string) error {
+func (r annotations) ReassignAnnotation(ctx context.Context, prevID string, newID string) error {
 	if prevID == newID || prevID == "" || newID == "" {
 		return nil
 	}
@@ -200,7 +204,7 @@ func (r sqlRepository) ReassignAnnotation(ctx context.Context, prevID string, ne
 	return r.updateAvgRating(ctx, newID)
 }
 
-func (r sqlRepository) cleanAnnotations(ctx context.Context) error {
+func (r annotations) cleanAnnotations(ctx context.Context) error {
 	del := Delete(annotationTable).Where(Eq{"item_type": r.tableName}).Where(Expr("item_id not in (select id from " + r.tableName + ")"))
 	c, err := r.executeSQL(ctx, del)
 	if err != nil {

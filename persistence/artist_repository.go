@@ -21,19 +21,22 @@ import (
 	"github.com/navidrome/navidrome/utils"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/pocketbase/dbx"
 )
 
 type artistRepository struct {
 	sqlRepository
+	annotations
+	artwork     model.ArtworkRepository
 	indexGroups utils.IndexGroups
 }
 
 type dbArtist struct {
-	*model.Artist    `structs:",flatten"`
-	SimilarArtists   string `structs:"-" json:"-"`
-	LibraryStatsJSON string `structs:"-" json:"-"`
+	*model.Artist
+	SimilarArtists   string `db:",readonly" json:"-"`
+	LibraryStatsJSON string `db:",readonly" json:"-"`
 }
+
+func (a dbArtist) toModel() *model.Artist { return a.Artist }
 
 type dbSimilarArtist struct {
 	ID   string `json:"id,omitempty"`
@@ -97,7 +100,7 @@ func (a *dbArtist) PostScan() error {
 	return nil
 }
 
-func (a *dbArtist) PostMapArgs(m map[string]any) error {
+func (a *dbArtist) PostValues(m map[SQL]any) error {
 	sa := make([]dbSimilarArtist, 0)
 	for _, s := range a.Artist.SimilarArtists {
 		sa = append(sa, dbSimilarArtist{ID: s.ID, Name: s.Name})
@@ -111,56 +114,35 @@ func (a *dbArtist) PostMapArgs(m map[string]any) error {
 	// in phase_1_folders.go, or rescans will never update it (how search_normalized went stale).
 	m["full_text"] = formatFullText(a.Name, a.SortArtistName)
 	m["search_normalized"] = str.NormalizeForFTS(a.Name)
-
-	// Do not override the sort_artist_name and mbz_artist_id fields if they are empty
-	// TODO: Better way to handle this?
-	if v, ok := m["sort_artist_name"]; !ok || v.(string) == "" {
-		delete(m, "sort_artist_name")
-	}
-	if v, ok := m["mbz_artist_id"]; !ok || v.(string) == "" {
-		delete(m, "mbz_artist_id")
-	}
 	return nil
 }
 
-type dbArtists []dbArtist
+func newArtistRepository(db DBTX, artwork model.ArtworkRepository) model.ArtistRepository {
+	r := newRepository[model.Artist](db, "artist", tableConfig{
+		filters: map[string]filterFunc{
+			"id":         idFilter("artist"),
+			"name":       fullTextFilter("artist", "mbz_artist_id"),
+			"starred":    annotationBoolFilter("starred"),
+			"has_rating": annotationBoolFilter("rating"),
+			"role":       roleFilter,
+			"missing":    booleanFilter,
+			"library_id": artistLibraryIdFilter,
+		},
+		sorts: map[string]SQL{ //nolint:gosec
+			"name":        "order_artist_name",
+			"starred_at":  "starred, starred_at",
+			"rated_at":    "rating, rated_at",
+			"song_count":  "stats->>'total'->>'m'",
+			"album_count": "stats->>'total'->>'a'",
+			"size":        "stats->>'total'->>'s'",
 
-func (dba dbArtists) toModels() model.Artists {
-	res := make(model.Artists, len(dba))
-	for i := range dba {
-		res[i] = *dba[i].Artist
-	}
-	return res
-}
-
-func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
-	r := &artistRepository{}
-	r.db = db
-	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
-	r.tableName = "artist" // To be used by the idFilter below
-	r.registerModel(&model.Artist{}, map[string]filterFunc{
-		"id":         idFilter(r.tableName),
-		"name":       fullTextFilter(r.tableName, "mbz_artist_id"),
-		"starred":    annotationBoolFilter("starred"),
-		"has_rating": annotationBoolFilter("rating"),
-		"role":       roleFilter,
-		"missing":    booleanFilter,
-		"library_id": artistLibraryIdFilter,
+			// Stats by credits that are currently available
+			"maincredit_song_count":  "sum(stats->>'maincredit'->>'m')",
+			"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
+			"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
+		},
 	})
-	r.setSortMappings(map[string]SQL{ //nolint:gosec
-		"name":        "order_artist_name",
-		"starred_at":  "starred, starred_at",
-		"rated_at":    "rating, rated_at",
-		"song_count":  "stats->>'total'->>'m'",
-		"album_count": "stats->>'total'->>'a'",
-		"size":        "stats->>'total'->>'s'",
-
-		// Stats by credits that are currently available
-		"maincredit_song_count":  "sum(stats->>'maincredit'->>'m')",
-		"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
-		"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
-	})
-	return r
+	return &artistRepository{r, annotations{r}, artwork, utils.ParseIndexGroups(conf.Server().IndexGroups)}
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {
@@ -236,9 +218,8 @@ func (r *artistRepository) Exists(ctx context.Context, id string) (bool, error) 
 	query := r.newSelect(ctx).Columns("count(distinct artist.id) as exist").Where(Eq{"artist.id": id})
 	query = r.applyLibraryFilterToArtistQuery(ctx, query)
 
-	var res struct{ Exist int64 }
-	err := r.queryOne(ctx, query, &res)
-	return res.Exist > 0, err
+	n, err := r.queryValue[int64](ctx, query)
+	return n > 0, err
 }
 
 func (r *artistRepository) Put(ctx context.Context, a *model.Artist, colsToUpdate ...string) error {
@@ -259,26 +240,23 @@ func (r *artistRepository) UpdateExternalInfo(ctx context.Context, a *model.Arti
 
 func (r *artistRepository) Get(ctx context.Context, id string) (*model.Artist, error) {
 	sel := r.selectArtist(ctx).Where(Eq{"artist.id": id})
-	var dba dbArtists
-	if err := r.queryAll(ctx, sel, &dba); err != nil {
+	res, err := r.queryModels[dbArtist](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
-	if len(dba) == 0 {
+	if len(res) == 0 {
 		return nil, model.ErrNotFound
 	}
-	res := dba.toModels()
 	r.hydrateArtwork(ctx, res)
 	return &res[0], nil
 }
 
 func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Artists, error) {
 	sel := r.selectArtist(ctx, options...)
-	var dba dbArtists
-	err := r.queryAll(ctx, sel, &dba)
+	res, err := r.queryModels[dbArtist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	res := dba.toModels()
 	r.hydrateArtwork(ctx, res)
 	return res, err
 }
@@ -290,26 +268,17 @@ func (r *artistRepository) getAllIDs(ctx context.Context, options ...model.Query
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "artist.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
-	return ids, err
+	return sq.Column[string](ctx, r.db)
 }
 
 // hydrateArtwork fills each artist's ImageHash/ImageAbsent from one batched item_artwork lookup.
 func (r *artistRepository) hydrateArtwork(ctx context.Context, artists model.Artists) {
-	hydrateItems(ctx, r.db, model.KindArtistArtwork, artists,
+	hydrateItems(ctx, r.artwork, model.KindArtistArtwork, artists,
 		func(a *model.Artist) (string, *model.ItemImage) { return a.ID, &a.ItemImage })
 }
 
 func (r *artistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.ArtistCursor, error) {
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "artist.id")
-	return model.ArtistCursor(streamByIDs(ids, func(chunk []string) (model.Artists, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 func (r *artistRepository) getIndexKey(a model.Artist) string {
@@ -343,19 +312,9 @@ func (r *artistRepository) GetIndex(ctx context.Context, includeMissing bool, li
 		options.Filters = Or(roleFilters)
 	}
 	if !includeMissing {
-		if options.Filters == nil {
-			options.Filters = Eq{"artist.missing": false}
-		} else {
-			options.Filters = And{options.Filters, Eq{"artist.missing": false}}
-		}
+		options = options.Where(Eq{"artist.missing": false})
 	}
-
-	libFilter := artistLibraryIdFilter("library_id", libraryIds)
-	if options.Filters == nil {
-		options.Filters = libFilter
-	} else {
-		options.Filters = And{options.Filters, libFilter}
-	}
+	options = options.Where(artistLibraryIdFilter("library_id", libraryIds))
 
 	artists, err := r.GetAll(ctx, options)
 	if err != nil {
@@ -379,8 +338,8 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	sel := Select("uploaded_image").From(r.tableName).
 		Where(orphanFilter).
 		Where(Expr("uploaded_image != ''"))
-	var imageFiles []string
-	if err := r.queryAllSlice(ctx, sel, &imageFiles); err != nil && !errors.Is(err, model.ErrNotFound) {
+	imageFiles, err := sel.Column[string](ctx, r.db)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("collecting artist images for cleanup: %w", err)
 	}
 
@@ -472,21 +431,19 @@ on conflict (user_id, item_id, item_type) do update
 // This method now calculates per-library statistics and stores them in the library_artist junction table.
 func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (int64, error) {
 	var allTouchedArtistIDs []string
+	var err error
 	if allArtists {
 		// Refresh stats for all artists
-		const allArtistsQuerySQL = `SELECT DISTINCT id FROM artist WHERE id <> ''`
-		if err := r.db.NewQuery(allArtistsQuerySQL).Column(&allTouchedArtistIDs); err != nil {
+		sq := Select("DISTINCT id").From("artist").Where(NotEq{"id": ""})
+		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
 	} else {
 		// Only refresh artists with updated timestamps
-		const touchedArtistsQuerySQL = `
-        SELECT DISTINCT id
-        FROM artist
-        WHERE updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)
-        `
-		if err := r.db.NewQuery(touchedArtistsQuerySQL).Column(&allTouchedArtistIDs); err != nil {
+		sq := Select("DISTINCT id").From("artist").
+			Where(Expr("updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)"))
+		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))
@@ -651,12 +608,10 @@ func (r *artistRepository) Search(ctx context.Context, q string, options ...mode
 		// so stats and the LIKE ranking cover only the scoped libraries.
 		sq = sq.Where(artistLibraryIdFilter("library_id", scope))
 	}
-	var res dbArtists
-	err := r.doSearch(ctx, sq, q, &res, r.searchCfg(scope), opts)
+	artists, err := r.doSearch[dbArtist](ctx, sq, q, r.searchCfg(scope), opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching artist %q: %w", q, err)
 	}
-	artists := res.toModels()
 	r.hydrateArtwork(ctx, artists)
 	return artists, nil
 }

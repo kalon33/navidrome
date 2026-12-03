@@ -166,14 +166,14 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 	}
 	countSq = countSq.Where(cond)
 
-	var res struct{ Count int64 }
-	if err = r.queryOne(ctx, countSq, &res); err != nil {
+	matching, err := r.queryValue[int64](ctx, countSq)
+	if err != nil {
 		log.Error(ctx, "Error counting matching tracks for percentage limit", "playlist", pls.Name, "id", pls.ID, err)
 		return err
 	}
 
-	rulesSQL.ResolveLimit(res.Count)
-	log.Debug(ctx, "Resolved percentage limit", "playlist", pls.Name, "percent", rulesSQL.LimitPercent, "totalMatching", res.Count, "resolvedLimit", rulesSQL.Limit)
+	rulesSQL.ResolveLimit(matching)
+	log.Debug(ctx, "Resolved percentage limit", "playlist", pls.Name, "percent", rulesSQL.LimitPercent, "totalMatching", matching, "resolvedLimit", rulesSQL.Limit)
 	return nil
 }
 
@@ -181,8 +181,8 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 // including the joins its fields require and library filtering.
 func (r *playlistRepository) buildSmartPlaylistQuery(ctx context.Context, pls *model.Playlist, rulesSQL smartPlaylistCriteria, userID string) SelectBuilder {
 	orderBy := rulesSQL.orderBy()
-	sq := Select("row_number() over (order by " + orderBy + ") as id").
-		Column(Expr("? as playlist_id", pls.ID)).
+	sq := Select("row_number() over (order by "+orderBy+") as id").
+		ColumnExpr("? as playlist_id", pls.ID).
 		Columns("media_file.id as media_file_id").
 		From("media_file")
 	sq = rulesSQL.applyRequiredJoins(sq, userID)

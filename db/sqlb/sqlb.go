@@ -1,4 +1,4 @@
-// Package sqlb builds SQLite statements from SQL text typed as SQL, which only constants convert to:
+// Package sqlb builds and runs SQLite statements from SQL text typed as SQL, which only constants convert to:
 // runtime values go in as bound arguments, and runtime names only through Ident or JSONPath.
 package sqlb
 
@@ -65,28 +65,13 @@ func Split(s SQL, sep rune) []SQL {
 	return parts
 }
 
-// NumberPlaceholders replaces each "?" in s with format, whose one %d is the placeholder's index.
-func NumberPlaceholders(s SQL, format SQL) SQL {
-	var b strings.Builder
-	n := 0
-	for _, c := range string(s) {
-		if c != '?' {
-			b.WriteRune(c)
-			continue
-		}
-		fmt.Fprintf(&b, string(format), n)
-		n++
-	}
-	return SQL(b.String())
-}
-
 // List renders vals as bound "?,?,?" arguments, to go inside "IN (?)".
 func List[T any](vals []T) Sqlizer {
 	args := make([]any, len(vals))
 	for i, v := range vals {
 		args[i] = v
 	}
-	return expr{sql: Placeholders(len(vals)), args: args}
+	return ExprBuilder{sql: Placeholders(len(vals)), args: args}
 }
 
 // ReplaceAll is strings.ReplaceAll for SQL: the result holds only text from s and repl.
@@ -160,17 +145,18 @@ func isIdent(s string) bool {
 	return s != ""
 }
 
-type expr struct {
+// ExprBuilder is a SQL fragment with its arguments, built by Expr.
+type ExprBuilder struct {
 	sql  SQL
 	args []any
 }
 
 // Expr is a SQL fragment with its arguments. A Sqlizer argument is rendered in place of its "?".
-func Expr(sql SQL, args ...any) Sqlizer {
-	return expr{sql: sql, args: args}
+func Expr(sql SQL, args ...any) ExprBuilder {
+	return ExprBuilder{sql: sql, args: args}
 }
 
-func (e expr) ToSQL() (SQL, []any, error) {
+func (e ExprBuilder) ToSQL() (SQL, []any, error) {
 	if !hasSqlizer(e.args) {
 		return e.sql, e.args, nil
 	}
@@ -246,6 +232,8 @@ func appendClause(buf *strings.Builder, keyword string, parts []Sqlizer, sep str
 func writeLimitOffset(buf *strings.Builder, limit, offset *uint64) {
 	if limit != nil {
 		buf.WriteString(" LIMIT " + strconv.FormatUint(*limit, 10))
+	} else if offset != nil {
+		buf.WriteString(" LIMIT -1") // SQLite has no OFFSET without a LIMIT
 	}
 	if offset != nil {
 		buf.WriteString(" OFFSET " + strconv.FormatUint(*offset, 10))

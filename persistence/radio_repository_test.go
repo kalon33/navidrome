@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/log"
@@ -22,7 +23,7 @@ var _ = Describe("RadioRepository", func() {
 	Describe("Admin User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewRadioRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Radio()
 			_ = repo.Put(ctx, &radioWithHomePage)
 		})
 
@@ -36,6 +37,24 @@ var _ = Describe("RadioRepository", func() {
 			for i := range testRadios {
 				Expect(repo.Put(ctx, new(testRadios[i]))).To(Succeed())
 			}
+		})
+
+		Describe("Put", func() {
+			It("keeps CreatedAt when updating an existing radio", func() {
+				radio := model.Radio{Name: "Created At", StreamUrl: "https://example.com/created.mp3"}
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+				created, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				radio.CreatedAt = time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+				radio.Name = "Created At (renamed)"
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+
+				saved, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(saved.Name).To(Equal("Created At (renamed)"))
+				Expect(saved.CreatedAt).To(BeTemporally("==", created.CreatedAt))
+			})
 		})
 
 		Describe("Count", func() {
@@ -124,7 +143,7 @@ var _ = Describe("RadioRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				created := all[len(all)-1]
 
-				queueRepo := NewArtworkQueueRepository(GetDBXBuilder())
+				queueRepo := newSQLStore(testDB()).ArtworkQueue()
 				queued, err := queueRepo.DequeueBatch(ctx, 1000)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(queued).To(ContainElement(SatisfyAll(
@@ -225,7 +244,7 @@ var _ = Describe("RadioRepository", func() {
 	Describe("Regular User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid", IsAdmin: false})
-			repo = NewRadioRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Radio()
 		})
 
 		Describe("Count", func() {

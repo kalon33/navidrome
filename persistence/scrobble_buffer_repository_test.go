@@ -39,8 +39,8 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		db := GetDBXBuilder()
-		scrobble = NewScrobbleBufferRepository(db)
+		db := testDB()
+		scrobble = newSQLStore(db).ScrobbleBuffer()
 
 		rawRepo = sqlRepository{
 			tableName: "scrobble_buffer",

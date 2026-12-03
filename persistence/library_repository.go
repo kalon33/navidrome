@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -14,11 +15,11 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
-	"github.com/pocketbase/dbx"
 )
 
 type libraryRepository struct {
 	sqlRepository
+	artist *artistRepository
 }
 
 var (
@@ -34,18 +35,13 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
-func NewLibraryRepository(db dbx.Builder) model.LibraryRepository {
-	r := &libraryRepository{}
-	r.db = db
-	r.tableName = "library"
-	r.registerModel(&model.Library{}, nil)
-	return r
+func newLibraryRepository(db DBTX, artist *artistRepository) model.LibraryRepository {
+	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{}), artist}
 }
 
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {
 	sq := r.newSelect(ctx).Columns("*").Where(Eq{"id": id})
-	var res model.Library
-	err := r.queryOne(ctx, sq, &res)
+	res, err := r.queryOne[model.Library](ctx, sq)
 	return &res, err
 }
 
@@ -81,20 +77,16 @@ func (r *libraryRepository) GetPath(ctx context.Context, id int) (string, error)
 
 // insert writes every column of l. A zero ID lets SQLite assign one, which is stored back in l.
 func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error {
-	values, err := toSQLArgs(l)
+	newID, err := r.queryValue[int](ctx, Insert(r.tableName).Model(l).Suffix("RETURNING id"))
 	if err != nil {
 		return err
 	}
-	if l.ID == 0 {
-		delete(values, "id")
-	}
-	var res struct{ ID int }
-	if err := r.queryOne(ctx, Insert(r.tableName).SetMap(values).Suffix("RETURNING id"), &res); err != nil {
-		return err
-	}
-	l.ID = res.ID
+	l.ID = newID
 	return nil
 }
+
+// libraryUpdateColumns are the columns Put may update. The others are set on insert or by the scanner.
+var libraryUpdateColumns = []string{"name", "path", "remote_path", "default_new_users", "pid_album", "pid_track"}
 
 func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpdate ...string) error {
 	if l.ID == model.DefaultLibraryID {
@@ -115,16 +107,16 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 		err = r.insert(ctx, l)
 	} else {
 		// Try to update first
-		cols := selectUpdateColumns(map[SQL]any{
-			"name":              l.Name,
-			"path":              l.Path,
-			"remote_path":       l.RemotePath,
-			"default_new_users": l.DefaultNewUsers,
-			"pid_album":         l.PIDAlbum,
-			"pid_track":         l.PIDTrack,
-		}, colsToUpdate...)
-		cols["updated_at"] = l.UpdatedAt
-		sq := Update(r.tableName).SetMap(cols).Where(Eq{"id": l.ID})
+		cols := libraryUpdateColumns
+		if len(colsToUpdate) > 0 {
+			cols = nil
+			for _, c := range colsToUpdate {
+				if col := toSnakeCase(c); slices.Contains(libraryUpdateColumns, col) {
+					cols = append(cols, col)
+				}
+			}
+		}
+		sq := Update(r.tableName).Model(l, append(cols, "updated_at")...).Where(Eq{"id": l.ID})
 		rowsAffected, updateErr := r.executeSQL(ctx, sq)
 		if updateErr != nil {
 			return updateErr
@@ -169,8 +161,7 @@ func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
 	if needsUpdate, err := r.exists(ctx, changed); err != nil || !needsUpdate {
 		return err
 	}
-	var owner model.Library
-	err := r.queryOne(ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}), &owner)
+	owner, err := r.queryOne[model.Library](ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}))
 	switch {
 	case err == nil:
 		defaultLib, err := r.Get(ctx, model.DefaultLibraryID)
@@ -239,41 +230,48 @@ func (r *libraryRepository) ScanInProgress(ctx context.Context) (bool, error) {
 }
 
 func (r *libraryRepository) RefreshStats(ctx context.Context, id int) error {
-	var songsRes, albumsRes, artistsRes, foldersRes, filesRes, missingRes struct{ Count int64 }
-	var sizeRes struct{ Sum int64 }
-	var durationRes struct{ Sum float64 }
+	var songs, albums, artists, folders, files, missing, size int64
+	var duration float64
 
 	err := run.Parallel(
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": false}), &songsRes)
+		func() (err error) {
+			songs, err = r.queryValue[int64](ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("album").Where(Eq{"library_id": id, "missing": false}), &albumsRes)
+		func() (err error) {
+			albums, err = r.queryValue[int64](ctx, Select("count(*) as count").From("album").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("library_artist la").
+		func() (err error) {
+			artists, err = r.queryValue[int64](ctx, Select("count(*) as count").From("library_artist la").
 				Join("artist a on la.artist_id = a.id").
-				Where(Eq{"la.library_id": id, "a.missing": false}), &artistsRes)
+				Where(Eq{"la.library_id": id, "a.missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("folder").
+		func() (err error) {
+			folders, err = r.queryValue[int64](ctx, Select("count(*) as count").From("folder").
 				Where(And{
 					Eq{"library_id": id, "missing": false},
 					Gt{"num_audio_files": 0},
-				}), &foldersRes)
+				}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count").
-				From("folder").Where(Eq{"library_id": id, "missing": false}), &filesRes)
+		func() (err error) {
+			files, err = r.queryValue[int64](ctx, Select("ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count").
+				From("folder").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": true}), &missingRes)
+		func() (err error) {
+			missing, err = r.queryValue[int64](ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": true}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("ifnull(sum(size),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}), &sizeRes)
+		func() (err error) {
+			size, err = r.queryValue[int64](ctx, Select("ifnull(sum(size),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("ifnull(sum(duration),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}), &durationRes)
+		func() (err error) {
+			duration, err = r.queryValue[float64](ctx, Select("ifnull(sum(duration),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
 	)()
 	if err != nil {
@@ -281,14 +279,14 @@ func (r *libraryRepository) RefreshStats(ctx context.Context, id int) error {
 	}
 
 	sq := Update(r.tableName).
-		Set("total_songs", songsRes.Count).
-		Set("total_albums", albumsRes.Count).
-		Set("total_artists", artistsRes.Count).
-		Set("total_folders", foldersRes.Count).
-		Set("total_files", filesRes.Count).
-		Set("total_missing_files", missingRes.Count).
-		Set("total_size", sizeRes.Sum).
-		Set("total_duration", durationRes.Sum).
+		Set("total_songs", songs).
+		Set("total_albums", albums).
+		Set("total_artists", artists).
+		Set("total_folders", folders).
+		Set("total_files", files).
+		Set("total_missing_files", missing).
+		Set("total_size", size).
+		Set("total_duration", duration).
 		Set("updated_at", time.Now()).
 		Where(Eq{"id": id})
 	_, err = r.executeSQL(ctx, sq)
@@ -309,7 +307,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 	}
 
 	// The cascade above can drop an artist's last library_artist row; reconcile any such orphans.
-	if err := NewArtistRepository(r.db).(*artistRepository).markOrphansMissing(ctx); err != nil {
+	if err := r.artist.markOrphansMissing(ctx); err != nil {
 		return fmt.Errorf("marking orphaned artists missing after deleting library %d: %w", id, err)
 	}
 
@@ -319,7 +317,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 	delete(libCache, id)
 
 	// Clean up orphaned plugin references for the deleted library
-	if err := cleanupPluginLibraryReferences(r.db, id); err != nil {
+	if err := cleanupPluginLibraryReferences(ctx, r.db, id); err != nil {
 		log.Error(ctx, "Failed to cleanup plugin library references", "libraryID", id, err)
 	}
 	return nil
@@ -327,28 +325,12 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 
 func (r *libraryRepository) GetAll(ctx context.Context, ops ...model.QueryOptions) (model.Libraries, error) {
 	sq := r.newSelect(ctx, ops...).Columns("*")
-	res := model.Libraries{}
-	err := r.queryAll(ctx, sq, &res)
-	return res, err
+	return r.queryAll[model.Libraries](ctx, sq)
 }
 
 func (r *libraryRepository) CountAll(ctx context.Context, ops ...model.QueryOptions) (int64, error) {
 	sq := r.newSelect(ctx, ops...)
 	return r.count(ctx, sq)
-}
-
-// User-library association methods
-
-func (r *libraryRepository) GetUsersWithLibraryAccess(ctx context.Context, libraryID int) (model.Users, error) {
-	sel := Select("u.*").
-		From("user u").
-		Join("user_library ul ON u.id = ul.user_id").
-		Where(Eq{"ul.library_id": libraryID}).
-		OrderBy("u.name")
-
-	var res model.Users
-	err := r.queryAll(ctx, sel, &res)
-	return res, err
 }
 
 // REST interface methods

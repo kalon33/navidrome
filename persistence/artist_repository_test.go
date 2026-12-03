@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
@@ -141,7 +142,7 @@ var _ = Describe("ArtistRepository", func() {
 			payload := "total') OR 1=1--"
 
 			songCountSortFor := func(role any) string {
-				repo := NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+				repo := newSQLStore(testDB()).Artist().(*artistRepository)
 				return string(repo.sortMappingsForRole(rest.QueryOptions{Filters: map[string]any{"role": role}})["song_count"])
 			}
 
@@ -157,7 +158,7 @@ var _ = Describe("ArtistRepository", func() {
 			})
 
 			It("leaves the shared mappings untouched", func() {
-				repo := NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+				repo := newSQLStore(testDB()).Artist().(*artistRepository)
 				Expect(repo.sortMappingsForRole(rest.QueryOptions{Filters: map[string]any{"role": "composer"}})).
 					ToNot(Equal(repo.sortMappings))
 				Expect(repo.sortMappings["song_count"]).To(BeEquivalentTo("stats->>'total'->>'m'"))
@@ -165,7 +166,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("orders by the requested role's stats, not the total", func() {
 				ctx := request.WithUser(GinkgoT().Context(), adminUser)
-				repo := NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+				repo := newSQLStore(testDB()).Artist().(*artistRepository)
 				// Composer and total counts rank the two artists in opposite orders, so the
 				// resulting order alone proves which mapping the sort used.
 				seed := func(artistID, stats string) {
@@ -194,7 +195,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("still returns results when the role is an injection payload", func() {
 				ctx := request.WithUser(GinkgoT().Context(), adminUser)
-				repo := NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+				repo := newSQLStore(testDB()).Artist().(*artistRepository)
 				_, err := repo.ReadAll(ctx, rest.QueryOptions{
 					Sort:    "songCount",
 					Order:   "ASC",
@@ -209,7 +210,7 @@ var _ = Describe("ArtistRepository", func() {
 			// the way Search() does, for a repo whose context carries the given user.
 			scope := func(user model.User, filter sqlb.Sqlizer) []int {
 				ctx := request.WithUser(GinkgoT().Context(), user)
-				r := NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+				r := newSQLStore(testDB()).Artist().(*artistRepository)
 				return r.searchScope(ctx, filter)
 			}
 			subsetUser := model.User{ID: "u", Libraries: model.Libraries{{ID: 1}, {ID: 2}, {ID: 3}}}
@@ -222,9 +223,8 @@ var _ = Describe("ArtistRepository", func() {
 				// An admin sees every library, so only the membership check can narrow here. The request
 				// has as many entries as there are libraries but misses the first one.
 				_, _, _ = restrictedFixture("dupscope")
-				var allLibs []int
-				Expect(NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).
-					queryAllSlice(ctx, sqlb.Select("id").From("library"), &allLibs)).To(Succeed())
+				allLibs, err := sqlb.Select("id").From("library").Column[int](ctx, testDB())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
 				req := append(slices.Clone(allLibs[1:]), allLibs[1])
 				admin := model.User{ID: "a", IsAdmin: true}
@@ -233,9 +233,8 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("still narrows when the request covers all the user's libraries but not every library", func() {
 				_, _, _ = restrictedFixture("coverscope")
-				var allLibs []int
-				Expect(NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).
-					queryAllSlice(ctx, sqlb.Select("id").From("library"), &allLibs)).To(Succeed())
+				allLibs, err := sqlb.Select("id").From("library").Column[int](ctx, testDB())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
 				granted := allLibs[1:]
 				user := model.User{ID: "c", Libraries: slice.Map(granted, func(id int) model.Library { return model.Library{ID: id} })}
@@ -246,7 +245,7 @@ var _ = Describe("ArtistRepository", func() {
 				// A restricted user (strictly fewer libs than exist) with no musicFolderId is still
 				// confined to their granted libs. Build the user with total-1 libraries derived from
 				// the real DB total, so the "sees all" fast-path can't kick in regardless of count.
-				total, err := NewLibraryRepository(GetDBXBuilder()).CountAll(ctx)
+				total, err := newSQLStore(testDB()).Library().CountAll(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(total).To(BeNumerically(">", 0))
 				libs := make(model.Libraries, 0, total-1)
@@ -261,9 +260,8 @@ var _ = Describe("ArtistRepository", func() {
 			It("returns nil (fast-path) for an admin requesting all existing libraries", func() {
 				// Admins see every library, so the visible set is the whole library table — derive
 				// it from the DB rather than assuming a count.
-				var allLibs []int
-				Expect(NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).
-					queryAllSlice(ctx, sqlb.Select("id").From("library"), &allLibs)).To(Succeed())
+				allLibs, err := sqlb.Select("id").From("library").Column[int](ctx, testDB())
+				Expect(err).ToNot(HaveOccurred())
 				admin := model.User{ID: "a", IsAdmin: true}
 				Expect(scope(admin, sqlb.Eq{"library_id": allLibs})).To(BeNil())
 				Expect(scope(admin, nil)).To(BeNil())
@@ -333,12 +331,12 @@ var _ = Describe("ArtistRepository", func() {
 				})
 			})
 
-			Describe("PostMapArgs", func() {
+			Describe("PostValues", func() {
 				It("maps empty similar artists correctly", func() {
-					m := make(map[string]any)
-					err := dba.PostMapArgs(m)
+					m := make(map[sqlb.SQL]any)
+					err := dba.PostValues(m)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).To(HaveKeyWithValue("similar_artists", "[]"))
+					Expect(m).To(HaveKeyWithValue(sqlb.SQL("similar_artists"), "[]"))
 				})
 
 				It("maps similar artists and full text correctly", func() {
@@ -346,22 +344,20 @@ var _ = Describe("ArtistRepository", func() {
 						{ID: "2", Name: "AC/DC"},
 						{Name: "Test;With:Sep,Chars"},
 					}
-					m := make(map[string]any)
-					err := dba.PostMapArgs(m)
+					m := make(map[sqlb.SQL]any)
+					err := dba.PostValues(m)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).To(HaveKeyWithValue("similar_artists", `[{"id":"2","name":"AC/DC"},{"name":"Test;With:Sep,Chars"}]`))
-					Expect(m).To(HaveKeyWithValue("full_text", " eddie halen van"))
+					Expect(m).To(HaveKeyWithValue(sqlb.SQL("similar_artists"), `[{"id":"2","name":"AC/DC"},{"name":"Test;With:Sep,Chars"}]`))
+					Expect(m).To(HaveKeyWithValue(sqlb.SQL("full_text"), " eddie halen van"))
 				})
 
 				It("does not override empty sort_artist_name and mbz_artist_id", func() {
-					m := map[string]any{
-						"sort_artist_name": "",
-						"mbz_artist_id":    "",
-					}
-					err := dba.PostMapArgs(m)
+					artist.SortArtistName = ""
+					sql, _, err := sqlb.Insert("artist").Model(dba).ToSQL()
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).ToNot(HaveKey("sort_artist_name"))
-					Expect(m).ToNot(HaveKey("mbz_artist_id"))
+					Expect(sql).ToNot(ContainSubstring("sort_artist_name"))
+					Expect(sql).ToNot(ContainSubstring("mbz_artist_id"))
+					Expect(sql).To(ContainSubstring(",name,"))
 				})
 			})
 		})
@@ -372,7 +368,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, adminUser)
-			repo = NewArtistRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Artist()
 		})
 
 		Describe("ReadAll with role sort", func() {
@@ -723,12 +719,12 @@ var _ = Describe("ArtistRepository", func() {
 			BeforeEach(func() {
 				// Set up headless repo (no user context)
 				headlessCtx = GinkgoT().Context()
-				headlessRepo = NewArtistRepository(GetDBXBuilder())
+				headlessRepo = newSQLStore(testDB()).Artist()
 
 				// Create library for testing access restrictions
 				lib2 = model.Library{ID: 0, Name: "Artist Test Library", Path: "/artist/test/lib"}
 				lrCtx = request.WithUser(ctx, adminUser)
-				lr = NewLibraryRepository(GetDBXBuilder())
+				lr = newSQLStore(testDB()).Library()
 				err := lr.Put(lrCtx, &lib2)
 				Expect(err).ToNot(HaveOccurred())
 
@@ -737,7 +733,7 @@ var _ = Describe("ArtistRepository", func() {
 
 				// Create repository context for the restricted user
 				restrictedCtx = request.WithUser(ctx, restrictedUser)
-				restrictedRepo = NewArtistRepository(GetDBXBuilder())
+				restrictedRepo = newSQLStore(testDB()).Artist()
 
 				// Ensure both test artists are associated with library 1
 				err = lr.AddArtist(lrCtx, 1, artistBeatles.ID)
@@ -747,7 +743,7 @@ var _ = Describe("ArtistRepository", func() {
 
 				// Create the restricted user in the database
 				urCtx := request.WithUser(ctx, adminUser)
-				ur := NewUserRepository(GetDBXBuilder())
+				ur := newSQLStore(testDB()).User()
 				err = ur.Put(urCtx, &restrictedUser)
 				Expect(err).ToNot(HaveOccurred())
 				err = ur.SetUserLibraries(urCtx, restrictedUser.ID, []int{1})
@@ -756,7 +752,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			AfterEach(func() {
 				// Clean up library 2
-				lr := NewLibraryRepository(GetDBXBuilder())
+				lr := newSQLStore(testDB()).Library()
 				_ = lr.(*libraryRepository).delete(ctx, sqlb.Eq{"id": lib2.ID})
 			})
 
@@ -1155,7 +1151,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			// Create repository context for the unauthorized user
 			restrictedCtx = request.WithUser(ctx, unauthorizedUser)
-			restrictedRepo = NewArtistRepository(GetDBXBuilder())
+			restrictedRepo = newSQLStore(testDB()).Artist()
 		})
 
 		Describe("Library Access Restrictions", func() {
@@ -1211,7 +1207,7 @@ var _ = Describe("ArtistRepository", func() {
 			BeforeEach(func() {
 				// Give the user access to library 1
 				urCtx := request.WithUser(ctx, adminUser)
-				ur := NewUserRepository(GetDBXBuilder())
+				ur := newSQLStore(testDB()).User()
 
 				// First create the user if not exists
 				err := ur.Put(urCtx, &unauthorizedUser)
@@ -1228,13 +1224,13 @@ var _ = Describe("ArtistRepository", func() {
 
 				// Recreate repository context with updated user
 				restrictedCtx = request.WithUser(ctx, unauthorizedUser)
-				restrictedRepo = NewArtistRepository(GetDBXBuilder())
+				restrictedRepo = newSQLStore(testDB()).Artist()
 			})
 
 			AfterEach(func() {
 				// Clean up: remove the user's library access
 				urCtx := request.WithUser(ctx, adminUser)
-				ur := NewUserRepository(GetDBXBuilder())
+				ur := newSQLStore(testDB()).User()
 				_ = ur.SetUserLibraries(urCtx, unauthorizedUser.ID, []int{})
 			})
 
@@ -1282,7 +1278,7 @@ var _ = Describe("ArtistRepository", func() {
 				// The fixture DB has a single library and the user was granted it, so it has access
 				// to all libraries: search results must match what an admin sees.
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminRepo := NewArtistRepository(GetDBXBuilder())
+				adminRepo := newSQLStore(testDB()).Artist()
 				adminAll, err := adminRepo.Search(adminCtx, "", model.QueryOptions{Max: 1000})
 				Expect(err).ToNot(HaveOccurred())
 
@@ -1305,7 +1301,7 @@ var _ = Describe("ArtistRepository", func() {
 				// visible-library count reaches the DB total. Derive the total from the DB so the
 				// assertion doesn't depend on how many libraries other specs left behind.
 				raw := restrictedRepo.(*artistRepository) // context carries a non-admin user
-				total, err := NewLibraryRepository(GetDBXBuilder()).CountAll(ctx)
+				total, err := newSQLStore(testDB()).Library().CountAll(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(total).To(BeNumerically(">", 0))
 
@@ -1320,6 +1316,33 @@ var _ = Describe("ArtistRepository", func() {
 		})
 	})
 
+	Describe("Put", func() {
+		It("keeps CreatedAt when updating an existing artist", func() {
+			ctx = request.WithUser(ctx, adminUser)
+			repo := newSQLStore(testDB()).Artist()
+			original := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+			artist := model.Artist{ID: "created-at-artist", Name: "Created At"}
+			Expect(repo.Put(ctx, &artist)).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}).Exec(ctx, testDB())
+			})
+			_, err := sqlb.Update("artist").Set("created_at", original).Where(sqlb.Eq{"id": artist.ID}).Exec(ctx, testDB())
+			Expect(err).ToNot(HaveOccurred())
+
+			artist.Name = "Created At (renamed)"
+			Expect(repo.Put(ctx, &artist)).To(Succeed())
+
+			saved, err := sqlb.Select("name", "created_at").From("artist").Where(sqlb.Eq{"id": artist.ID}).
+				One[struct {
+				Name      string
+				CreatedAt time.Time
+			}](ctx, testDB())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Name).To(Equal("Created At (renamed)"))
+			Expect(saved.CreatedAt).To(BeTemporally("~", original, time.Second))
+		})
+	})
+
 	Describe("purgeEmpty", func() {
 		var repo *artistRepository
 		var tmpDir string
@@ -1329,7 +1352,7 @@ var _ = Describe("ArtistRepository", func() {
 			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(tmpDir) })
 
 			ctx = request.WithUser(ctx, adminUser)
-			repo = NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+			repo = newSQLStore(testDB()).Artist().(*artistRepository)
 		})
 
 		// Helper to create an artist image file on disk and return its path
@@ -1391,8 +1414,7 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(repo.purgeEmpty(ctx)).To(Succeed())
 
 			// Artist should still exist (check directly, bypassing library filter)
-			var ids []string
-			err = repo.queryAllSlice(ctx, sqlb.Select("id").From("artist").Where(sqlb.Eq{"id": "kept-artist"}), &ids)
+			ids, err := sqlb.Select("id").From("artist").Where(sqlb.Eq{"id": "kept-artist"}).Column[string](ctx, repo.db)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ids).To(HaveLen(1))
 
@@ -1406,15 +1428,15 @@ var _ = Describe("ArtistRepository", func() {
 		var repo *artistRepository
 
 		missing := func(id string) bool {
-			var vals []bool
-			Expect(repo.queryAllSlice(ctx, sqlb.Select("missing").From("artist").Where(sqlb.Eq{"id": id}), &vals)).To(Succeed())
+			vals, err := sqlb.Select("missing").From("artist").Where(sqlb.Eq{"id": id}).Column[bool](ctx, repo.db)
+			Expect(err).ToNot(HaveOccurred())
 			Expect(vals).To(HaveLen(1))
 			return vals[0]
 		}
 
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, adminUser)
-			repo = NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+			repo = newSQLStore(testDB()).Artist().(*artistRepository)
 		})
 
 		It("marks artists missing when the empty-stats cleanup drops their last library_artist row", func() {
@@ -1436,10 +1458,10 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(missing(emptyArtist.ID)).To(BeTrue())
-			var orphanIDs []string
-			Expect(repo.queryAllSlice(ctx, sqlb.Select("id").From("artist").
+			orphanIDs, err := sqlb.Select("id").From("artist").
 				Where(sqlb.Expr("missing = false")).
-				Where(sqlb.Expr("id not in (select artist_id from library_artist)")), &orphanIDs)).To(Succeed())
+				Where(sqlb.Expr("id not in (select artist_id from library_artist)")).Column[string](ctx, repo.db)
+			Expect(err).ToNot(HaveOccurred())
 			Expect(orphanIDs).ToNot(ContainElement(emptyArtist.ID))
 		})
 
@@ -1472,6 +1494,6 @@ func createArtistWithLibrary(ctx context.Context, repo model.ArtistRepository, a
 	}
 
 	// Add the artist to the specified library
-	lr := NewLibraryRepository(GetDBXBuilder())
+	lr := newSQLStore(testDB()).Library()
 	return lr.AddArtist(request.WithUser(ctx, adminUser), libraryID, artist.ID)
 }
