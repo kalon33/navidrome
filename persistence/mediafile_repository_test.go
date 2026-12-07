@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/deluan/rest"
@@ -179,7 +181,7 @@ var _ = Describe("MediaRepository", func() {
 	})
 
 	It("returns songs ordered by lyrics with a specific title/artist", func() {
-		// attempt to mimic filters.SongsByArtistTitleWithLyricsFirst, except we want all items
+		// attempt to mimic songsByArtistTitleWithLyricsFirst from core/lyrics, except we want all items
 		results, err := mr.GetAll(ctx, model.QueryOptions{
 			Sort:  "lyrics, updated_at",
 			Order: "desc",
@@ -988,6 +990,23 @@ var _ = Describe("MediaRepository", func() {
 			Expect(withTracks.Tracks[0].MediaFileID).To(Equal(next.ID))
 		})
 
+		DescribeTable("finds the rows to move by index",
+			func(table string) {
+				spy := &querySpy{DBTX: testDB()}
+				Expect(newSQLStore(spy).MediaFile().ReassignReferences(ctx, prev.ID, next.ID)).To(Succeed())
+
+				idx := slices.IndexFunc(spy.statements, func(s spiedStatement) bool {
+					return strings.HasPrefix(s.query, "UPDATE "+table+" ")
+				})
+				Expect(idx).ToNot(Equal(-1), "no UPDATE on %s", table)
+				plan, err := queryPlan(testDB(), spy.statements[idx].query, spy.statements[idx].args...)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(plan).To(HaveExactElements(MatchRegexp(`^SEARCH ` + table + ` USING (COVERING )?INDEX`)))
+			},
+			Entry("playlist tracks", "playlist_tracks"),
+			Entry("scrobbles", "scrobbles"),
+		)
+
 		It("moves scrobbles and buffered scrobbles onto the new id", func() {
 			scrobbles := newSQLStore(testDB()).Scrobble()
 			buffer := newSQLStore(testDB()).ScrobbleBuffer()
@@ -1149,6 +1168,21 @@ var _ = Describe("MediaRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(results).To(BeEmpty())
 		})
+
+		DescribeTable("searches by the path index",
+			func(paths ...string) {
+				spy := &querySpy{DBTX: testDB()}
+				_, err := newSQLStore(spy).MediaFile().FindByPaths(request.WithUser(ctx, adminUser), paths)
+				Expect(err).ToNot(HaveOccurred())
+
+				plan, err := queryPlan(testDB(), spy.last().query, spy.last().args...)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(plan).To(HaveExactElements(ContainSubstring("SEARCH media_file USING INDEX media_file_path_nocase")))
+			},
+			Entry("plain path", "a.mp3"),
+			Entry("library-qualified path", "1:a.mp3"),
+			Entry("paths from several libraries", "1:a.mp3", "2:b.mp3"),
+		)
 
 		Context("when the user has restricted library access", func() {
 			var otherLib model.Library
