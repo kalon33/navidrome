@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -363,7 +364,11 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 			}
 		}()
 
-		w.Header().Set("Content-Disposition", str.ContentDispositionAttachment(stream.Name()))
+		name := stream.Name()
+		if v.Artist != consts.UnknownArtist {
+			name = v.Artist + " - " + name
+		}
+		w.Header().Set("Content-Disposition", str.ContentDispositionAttachment(name))
 
 		_, err = stream.Serve(ctx, w, r)
 		return nil, err

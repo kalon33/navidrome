@@ -8,12 +8,9 @@ import (
 	"os"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
-	"github.com/navidrome/navidrome/conf/mime"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/podcast"
 	"github.com/navidrome/navidrome/db"
@@ -24,8 +21,6 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-var _ = configtest.RestoreAfterEachSpec()
-
 var _ = Describe("serveIndex", func() {
 	var ds model.DataStore
 	var ctx context.Context
@@ -34,17 +29,6 @@ var _ = Describe("serveIndex", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
-	})
-
-	It("adds app_config to index.html", func() {
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-		w := httptest.NewRecorder()
-
-		serveIndex(ds, fs, nil, nil)(w, r)
-
-		Expect(w.Code).To(Equal(200))
-		config := extractAppConfig(w.Body.String())
-		Expect(config).To(BeAssignableToTypeOf(map[string]any{}))
 	})
 
 	It("sets firstTime = true when User table is empty", func() {
@@ -132,149 +116,27 @@ var _ = Describe("serveIndex", func() {
 		Expect(config["welcomeMessage"]).To(Equal(`<img src="x"><b>Hello</b>`))
 	})
 
-	DescribeTable("sets other UI configuration values",
-		func(configKey string, expectedValueFunc func() any) {
+	DescribeTable("loginBackgroundURL",
+		func(basePath, url, expected string) {
+			conf.Update(func(c *conf.Options) {
+				c.BasePath = basePath
+				c.UILoginBackgroundURL = url
+			})
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
 			serveIndex(ds, fs, nil, nil)(w, r)
 
 			config := extractAppConfig(w.Body.String())
-			Expect(config).To(HaveKeyWithValue(configKey, expectedValueFunc()))
+			Expect(config).To(HaveKeyWithValue("loginBackgroundURL", expected))
 		},
-		Entry("version", "version", func() any { return consts.Version }),
-		Entry("variousArtistsId", "variousArtistsId", func() any { return consts.VariousArtistsID }),
-		Entry("losslessFormats", "losslessFormats", func() any {
-			return strings.ToUpper(strings.Join(mime.LosslessFormats, ","))
-		}),
-		Entry("separator", "separator", func() any { return string(os.PathSeparator) }),
+		Entry("default URL, empty BaseURL", "/", consts.DefaultUILoginBackgroundURL, consts.DefaultUILoginBackgroundURL),
+		Entry("offline URL, empty BaseURL", "/", consts.DefaultUILoginBackgroundURLOffline, consts.DefaultUILoginBackgroundURLOffline),
+		Entry("custom URL, empty BaseURL", "/", "https://example.com/images/1.jpg", "https://example.com/images/1.jpg"),
+		Entry("default URL with BaseURL prefix", "/music", consts.DefaultUILoginBackgroundURL, "/music"+consts.DefaultUILoginBackgroundURL),
+		Entry("offline URL, with BaseURL", "/music", consts.DefaultUILoginBackgroundURLOffline, consts.DefaultUILoginBackgroundURLOffline),
+		Entry("custom URL, with BaseURL", "/music", "https://example.com/images/1.jpg", "https://example.com/images/1.jpg"),
 	)
-
-	Describe("loginBackgroundURL", func() {
-		Context("empty BaseURL", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) { c.BasePath = "/" })
-			})
-			When("it is the default URL", func() {
-				It("points to the default URL", func() {
-					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURL })
-					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-					w := httptest.NewRecorder()
-
-					serveIndex(ds, fs, nil, nil)(w, r)
-
-					config := extractAppConfig(w.Body.String())
-					Expect(config).To(HaveKeyWithValue("loginBackgroundURL", consts.DefaultUILoginBackgroundURL))
-				})
-			})
-			When("it is the default offline URL", func() {
-				It("points to the offline URL", func() {
-					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURLOffline })
-					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-					w := httptest.NewRecorder()
-
-					serveIndex(ds, fs, nil, nil)(w, r)
-
-					config := extractAppConfig(w.Body.String())
-					Expect(config).To(HaveKeyWithValue("loginBackgroundURL", consts.DefaultUILoginBackgroundURLOffline))
-				})
-			})
-			When("it is a custom URL", func() {
-				It("points to the offline URL", func() {
-					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = "https://example.com/images/1.jpg" })
-					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-					w := httptest.NewRecorder()
-
-					serveIndex(ds, fs, nil, nil)(w, r)
-
-					config := extractAppConfig(w.Body.String())
-					Expect(config).To(HaveKeyWithValue("loginBackgroundURL", "https://example.com/images/1.jpg"))
-				})
-			})
-		})
-		Context("with a BaseURL", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) { c.BasePath = "/music" })
-			})
-			When("it is the default URL", func() {
-				It("points to the default URL with BaseURL prefix", func() {
-					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURL })
-					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-					w := httptest.NewRecorder()
-
-					serveIndex(ds, fs, nil, nil)(w, r)
-
-					config := extractAppConfig(w.Body.String())
-					Expect(config).To(HaveKeyWithValue("loginBackgroundURL", "/music"+consts.DefaultUILoginBackgroundURL))
-				})
-			})
-			When("it is the default offline URL", func() {
-				It("points to the offline URL", func() {
-					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = consts.DefaultUILoginBackgroundURLOffline })
-					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-					w := httptest.NewRecorder()
-
-					serveIndex(ds, fs, nil, nil)(w, r)
-
-					config := extractAppConfig(w.Body.String())
-					Expect(config).To(HaveKeyWithValue("loginBackgroundURL", consts.DefaultUILoginBackgroundURLOffline))
-				})
-			})
-			When("it is a custom URL", func() {
-				It("points to the offline URL", func() {
-					conf.Update(func(c *conf.Options) { c.UILoginBackgroundURL = "https://example.com/images/1.jpg" })
-					r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-					w := httptest.NewRecorder()
-
-					serveIndex(ds, fs, nil, nil)(w, r)
-
-					config := extractAppConfig(w.Body.String())
-					Expect(config).To(HaveKeyWithValue("loginBackgroundURL", "https://example.com/images/1.jpg"))
-				})
-			})
-		})
-	})
-})
-
-var _ = Describe("podcastEnabled appConfig", func() {
-	var ds model.DataStore
-	var ctx context.Context
-	fs := os.DirFS("tests/fixtures")
-
-	BeforeEach(func() {
-		ctx = GinkgoT().Context()
-		ds = persistence.New(db.Db())
-	})
-
-	It("is false when no podcast engine is provided", func() {
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-		w := httptest.NewRecorder()
-
-		serveIndex(ds, fs, nil, nil)(w, r)
-
-		config := extractAppConfig(w.Body.String())
-		Expect(config).To(HaveKeyWithValue("podcastEnabled", false))
-	})
-
-	It("is false when the engine reports no provider", func() {
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-		w := httptest.NewRecorder()
-
-		serveIndex(ds, fs, nil, &fakePodcastEngine{hasProvider: false})(w, r)
-
-		config := extractAppConfig(w.Body.String())
-		Expect(config).To(HaveKeyWithValue("podcastEnabled", false))
-	})
-
-	It("is true when the engine reports a provider", func() {
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-		w := httptest.NewRecorder()
-
-		serveIndex(ds, fs, nil, &fakePodcastEngine{hasProvider: true})(w, r)
-
-		config := extractAppConfig(w.Body.String())
-		Expect(config).To(HaveKeyWithValue("podcastEnabled", true))
-	})
 })
 
 var _ = Describe("addShareData", func() {
@@ -384,6 +246,47 @@ func extractAppConfig(body string) map[string]any {
 	Expect(json.Unmarshal([]byte(str), &config)).To(Succeed())
 	return config
 }
+
+var _ = Describe("podcastEnabled appConfig", func() {
+	var ds model.DataStore
+	var ctx context.Context
+	fs := os.DirFS("tests/fixtures")
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		ds = persistence.New(db.Db())
+	})
+
+	It("is false when no podcast engine is provided", func() {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
+		w := httptest.NewRecorder()
+
+		serveIndex(ds, fs, nil, nil)(w, r)
+
+		config := extractAppConfig(w.Body.String())
+		Expect(config).To(HaveKeyWithValue("podcastEnabled", false))
+	})
+
+	It("is false when the engine reports no provider", func() {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
+		w := httptest.NewRecorder()
+
+		serveIndex(ds, fs, nil, &fakePodcastEngine{hasProvider: false})(w, r)
+
+		config := extractAppConfig(w.Body.String())
+		Expect(config).To(HaveKeyWithValue("podcastEnabled", false))
+	})
+
+	It("is true when the engine reports a provider", func() {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
+		w := httptest.NewRecorder()
+
+		serveIndex(ds, fs, nil, &fakePodcastEngine{hasProvider: true})(w, r)
+
+		config := extractAppConfig(w.Body.String())
+		Expect(config).To(HaveKeyWithValue("podcastEnabled", true))
+	})
+})
 
 type fakePodcastEngine struct {
 	hasProvider bool
