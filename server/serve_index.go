@@ -14,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/conf/mime"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/core/podcast"
 	"github.com/navidrome/navidrome/core/quickconnect"
 	"github.com/navidrome/navidrome/log"
@@ -22,16 +23,17 @@ import (
 	"github.com/navidrome/navidrome/utils/str"
 )
 
-func Index(ds model.DataStore, fs fs.FS, podcastEngine podcast.Engine) http.HandlerFunc {
-	return serveIndex(ds, fs, nil, podcastEngine)
+// Index serves the web UI. logins may be nil, which turns plugin logins off.
+func Index(ds model.DataStore, fs fs.FS, logins *pluginauth.Service, podcastEngine podcast.Engine) http.HandlerFunc {
+	return serveIndex(ds, fs, nil, logins, podcastEngine)
 }
 
 func IndexWithShare(ds model.DataStore, fs fs.FS, shareInfo *model.Share, podcastEngine podcast.Engine) http.HandlerFunc {
-	return serveIndex(ds, fs, shareInfo, podcastEngine)
+	return serveIndex(ds, fs, shareInfo, nil, podcastEngine)
 }
 
 // serveIndex injects the config in the `index.html` template
-func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, podcastEngine podcast.Engine) http.HandlerFunc {
+func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, logins *pluginauth.Service, podcastEngine podcast.Engine) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := ds.User().CountAll(r.Context())
 		firstTime := c == 0 && err == nil
@@ -68,6 +70,7 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, podcastEng
 			"losslessFormats":           strings.ToUpper(strings.Join(mime.LosslessFormats, ",")),
 			"devActivityPanel":          conf.Server().DevActivityPanel,
 			"enableUserEditing":         conf.Server().EnableUserEditing,
+			"hidePasswordLogin":         conf.Server().HidePasswordLogin,
 			"enableReportRealPaths":     conf.Server().EnableReportRealPaths,
 			"enableArtworkUpload":       conf.Server().EnableArtworkUpload,
 			"enableSharing":             conf.Server().EnableSharing,
@@ -92,9 +95,18 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, podcastEng
 		if strings.HasPrefix(conf.Server().UILoginBackgroundURL, "/") {
 			appConfig["loginBackgroundURL"] = path.Join(conf.Server().BasePath, conf.Server().UILoginBackgroundURL)
 		}
-		auth := handleLoginFromHeaders(ds, r)
-		if auth != nil {
+		if auth := handleLoginFromHeaders(ds, r); auth != nil {
 			appConfig["auth"] = auth
+		} else if logins != nil {
+			session, loginError := loginFromHandoff(ds, logins, w, r)
+			if session != nil {
+				appConfig["session"] = session
+			}
+			if loginError != "" {
+				appConfig["loginError"] = loginError
+			}
+			// Also on a successful handoff: a logout returns to the login page without reloading this config
+			appConfig["pluginLogins"] = pluginLoginButtons(r.Context(), logins)
 		}
 		appConfigJson, err := json.Marshal(appConfig)
 		if err != nil {

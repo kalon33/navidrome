@@ -21,6 +21,7 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/metrics"
+	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/core/podcast"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -34,11 +35,12 @@ type Server struct {
 	appRoot  string
 	broker   events.Broker
 	insights metrics.Insights
+	logins   *pluginauth.Service
 	podcast  podcast.Engine
 }
 
-func New(ds model.DataStore, broker events.Broker, insights metrics.Insights, podcastEngine podcast.Engine) *Server {
-	s := &Server{ds: ds, broker: broker, insights: insights, podcast: podcastEngine}
+func New(ds model.DataStore, broker events.Broker, insights metrics.Insights, logins *pluginauth.Service, podcastEngine podcast.Engine) *Server {
+	s := &Server{ds: ds, broker: broker, insights: insights, logins: logins, podcast: podcastEngine}
 	ctx := context.TODO()
 	if err := initialSetup(ctx, ds); err != nil {
 		log.Fatal("Error running initial setup", err)
@@ -50,6 +52,10 @@ func New(ds model.DataStore, broker events.Broker, insights metrics.Insights, po
 	checkFFmpegInstallation()
 	checkExternalCredentials()
 	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.router.ServeHTTP(w, r)
 }
 
 func (s *Server) MountRouter(description, urlPath string, subRouter http.Handler) {
@@ -210,17 +216,19 @@ func (s *Server) mountAuthenticationRoutes() chi.Router {
 	r := s.router
 	return r.Route(path.Join(conf.Server().BasePath, "/auth"), func(r chi.Router) {
 		r.Use(LimitLoginBody)
-		if conf.Server().AuthRequestLimit > 0 {
-			log.Info("Login rate limit set", "requestLimit", conf.Server().AuthRequestLimit,
-				"windowLength", conf.Server().AuthWindowLength)
-
-			rateLimiter := ClientIPRateLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength)
-			r.With(rateLimiter).Post("/login", login(s.ds))
-		} else {
-			log.Warn("Login rate limit is disabled! Consider enabling it to be protected against brute-force attacks")
-
+		r.Group(func(r chi.Router) {
+			if conf.Server().AuthRequestLimit > 0 {
+				log.Info("Login rate limit set", "requestLimit", conf.Server().AuthRequestLimit,
+					"windowLength", conf.Server().AuthWindowLength)
+				r.Use(ClientIPRateLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength))
+			} else {
+				log.Warn("Login rate limit is disabled! Consider enabling it to be protected against brute-force attacks")
+			}
 			r.Post("/login", login(s.ds))
-		}
+			if s.logins != nil {
+				mountPluginAuthRoutes(r, s.logins)
+			}
+		})
 		r.Post("/createAdmin", createAdmin(s.ds))
 	})
 }
@@ -240,7 +248,7 @@ func (s *Server) mountRootRedirector() {
 func (s *Server) frontendAssetsHandler() http.Handler {
 	r := chi.NewRouter()
 
-	r.Handle("/", Index(s.ds, ui.BuildAssets(), s.podcast))
+	r.Handle("/", Index(s.ds, ui.BuildAssets(), s.logins, s.podcast))
 	r.Handle("/*", http.StripPrefix(s.appRoot, http.FileServer(http.FS(ui.BuildAssets()))))
 	return r
 }
