@@ -85,12 +85,22 @@ var _ = Describe("httpServiceImpl", func() {
 			Entry("IPv6 loopback without port", "http://[::1]/test"),
 		)
 
+		DescribeTable("should block loopback and link-local IPs that carry an IPv6 zone",
+			func(hostname string) {
+				_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://" + hostname + ":12345", TimeoutMs: 1000})
+				Expect(err).To(MatchError(ContainSubstring("private/loopback")))
+			},
+			Entry("IPv4-mapped loopback", "[::ffff:127.0.0.1%25lo]"),
+			Entry("IPv6 loopback", "[::1%25lo]"),
+			Entry("IPv4-mapped link-local", "[::ffff:169.254.169.254%250]"),
+		)
+
 		It("should allow requests to public hostnames", func() {
 			// This will fail at the network level (connection refused or timeout),
 			// but it should NOT fail with a "private/loopback" error
 			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
-				URL:       "http://203.0.113.1:1/test", // TEST-NET-3, non-routable but not private
+				URL:       "http://93.184.216.34:1/test",
 				TimeoutMs: 100,
 			})
 			// Should get a network error, not a permission error
@@ -334,6 +344,11 @@ var _ = Describe("httpServiceImpl", func() {
 			Expect(resp).To(BeNil())
 		})
 
+		It("blocks an IP whose zone matches a wildcard entry", func() {
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://[::ffff:127.0.0.1%25x.allowed.org]:12345", TimeoutMs: 1000})
+			Expect(err).To(MatchError(ContainSubstring("not allowed")))
+		})
+
 		It("blocks a private IP reached via a hostname allowlist entry (rebinding protection)", func() {
 			// Allowlisting a name authorizes the external service, not whatever private
 			// IP it may resolve or rebind to. Only literal IP/CIDR entries do that.
@@ -511,9 +526,9 @@ var _ = DescribeTable("isPrivateOrLoopback",
 	Entry("IPv6 link-local fe80::/10", "fe80::1", true),
 	Entry("IPv4 unspecified, which dials the local host", "0.0.0.0", true),
 	Entry("IPv6 unspecified", "::", true),
+	Entry("TEST-NET-3", "203.0.113.1", true),
 	Entry("public IPv4", "8.8.8.8", false),
-	Entry("TEST-NET-3", "203.0.113.1", false),
-	Entry("public IPv6", "2001:db8::1", false),
+	Entry("public IPv6", "2606:4700:4700::1111", false),
 	Entry("DNS name", "example.com", false),
 	Entry("DNS subdomain", "api.example.com", false),
 	Entry("172.32.x is outside 172.16/12", "172.32.0.1", false),
