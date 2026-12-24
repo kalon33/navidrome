@@ -12,6 +12,7 @@ import {
   PLAYER_SYNC_QUEUE,
   PLAYER_SET_MODE,
   PLAYER_REFRESH_QUEUE,
+  PLAYER_RENEW_CREDENTIALS,
 } from '../actions'
 import config from '../config'
 
@@ -229,6 +230,19 @@ const withNewIdentity = ({ __PLAYER_KEY__, ...item }) => ({
   uuid: uuidv4(),
 })
 
+// A started track keeps its identity, or the player restarts it. Before the first play, only a new
+// player (instanceKey) lets go of the old URLs of its loaded track.
+const reduceRenewCredentials = (state) => ({
+  ...state,
+  queue: state.queue.map((item) => ({
+    ...item,
+    musicSrc: subsonic.withCurrentCredentials(item.musicSrc),
+    cover: subsonic.withCurrentCredentials(item.cover),
+  })),
+  clear: true,
+  ...(!state.current?.uuid && { instanceKey: uuidv4(), autoPlay: false }),
+})
+
 const reduceMode = (state, { data: { mode } }) => {
   return {
     ...state,
@@ -257,6 +271,8 @@ export const playerReducer = (previousState = initialState, payload) => {
       return reduceCurrent(previousState, payload)
     case PLAYER_SET_MODE:
       return reduceMode(previousState, payload)
+    case PLAYER_RENEW_CREDENTIALS:
+      return reduceRenewCredentials(previousState)
     case PLAYER_REFRESH_QUEUE: {
       const resolvedUrls = payload.data || {}
       // Give each track a new identity (new uuid, no __PLAYER_KEY__).
@@ -273,7 +289,9 @@ export const playerReducer = (previousState = initialState, payload) => {
           musicSrc:
             item.isRadio || item.isPodcast
               ? item.musicSrc
-              : resolvedUrls[item.trackId] || subsonic.streamUrl(item.trackId),
+              : subsonic.withCurrentCredentials(resolvedUrls[item.trackId]) ||
+                subsonic.streamUrl(item.trackId),
+          cover: subsonic.withCurrentCredentials(item.cover),
         })),
         clear: true,
         autoPlay: false,
