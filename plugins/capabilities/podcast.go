@@ -55,6 +55,13 @@ type Podcast interface {
 	// DeleteEpisode deletes a podcast episode.
 	//nd:export name=nd_podcast_delete_episode
 	DeleteEpisode(DeletePodcastEpisodeRequest) (*DeletePodcastEpisodeResponse, error)
+
+	// SetEpisodeProgress records a user's position in an episode and whether
+	// they finished it. Clients report this through reportPlayback and
+	// scrobble, so the listen state follows the account across devices.
+	// This method is optional.
+	//nd:export name=nd_podcast_set_episode_progress
+	SetEpisodeProgress(SetEpisodeProgressRequest) (*SetEpisodeProgressResponse, error)
 }
 
 // PodcastStatus is the status of a podcast channel or episode.
@@ -74,6 +81,9 @@ const (
 type GetPodcastChannelsRequest struct {
 	// IncludeEpisodes controls whether episodes are returned with each channel.
 	IncludeEpisodes bool `json:"includeEpisodes"`
+	// Username is the user the channels are served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
 }
 
 // GetPodcastChannelsResponse is the response for GetChannels.
@@ -88,6 +98,9 @@ type GetPodcastChannelRequest struct {
 	ID string `json:"id"`
 	// IncludeEpisodes controls whether episodes are returned with the channel.
 	IncludeEpisodes bool `json:"includeEpisodes"`
+	// Username is the user the channel is served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
 }
 
 // GetPodcastChannelResponse is the response for GetChannel.
@@ -100,6 +113,9 @@ type GetPodcastChannelResponse struct {
 type GetNewestEpisodesRequest struct {
 	// Count is the maximum number of episodes to return.
 	Count int32 `json:"count"`
+	// Username is the user the episodes are served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
 }
 
 // GetNewestEpisodesResponse is the response for GetNewestEpisodes.
@@ -112,6 +128,9 @@ type GetNewestEpisodesResponse struct {
 type GetPodcastEpisodeRequest struct {
 	// ID is the podcast episode ID.
 	ID string `json:"id"`
+	// Username is the user the episode is served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
 }
 
 // GetPodcastEpisodeResponse is the response for GetEpisode.
@@ -182,6 +201,26 @@ type DeletePodcastEpisodeResponse struct {
 	Deleted bool `json:"deleted"`
 }
 
+// SetEpisodeProgressRequest is the request for SetEpisodeProgress.
+type SetEpisodeProgressRequest struct {
+	// EpisodeID is the episode ID the progress belongs to.
+	EpisodeID string `json:"episodeId"`
+	// Username is the user the progress belongs to, so the listen state can
+	// be kept per account.
+	Username string `json:"username"`
+	// PositionMs is the playback position in milliseconds. 0 means the
+	// episode was not started, or was finished.
+	PositionMs int64 `json:"positionMs"`
+	// Played is true when the user finished the episode.
+	Played bool `json:"played"`
+}
+
+// SetEpisodeProgressResponse is the response for SetEpisodeProgress.
+type SetEpisodeProgressResponse struct {
+	// Episode is the updated episode, when the plugin returns it.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
+}
+
 // PodcastChannel represents a podcast channel (RSS feed subscription).
 type PodcastChannel struct {
 	// ID is the channel ID.
@@ -248,4 +287,10 @@ type PodcastEpisode struct {
 	Suffix string `json:"suffix,omitempty"`
 	// Path is the relative path of the downloaded file, if available.
 	Path string `json:"path,omitempty"`
+	// PositionMs is the user's playback position in milliseconds, as
+	// reported through reportPlayback. Plugins serving multiple users keep
+	// this per account.
+	PositionMs int64 `json:"positionMs,omitempty"`
+	// Played is true when the user finished listening to the episode.
+	Played bool `json:"played,omitempty"`
 }

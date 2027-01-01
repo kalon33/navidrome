@@ -52,6 +52,8 @@ const (
 	indexChannels    = "index:channels"
 	scheduleID       = "podcast-refresh"
 	defaultUserAgent = "NavidromePodcastPlugin/1.0"
+
+	episodeProgressPrefix = "episode-progress:"
 )
 
 func init() {
@@ -63,17 +65,18 @@ func init() {
 type podcastPlugin struct{}
 
 var (
-	_ lifecycle.InitProvider            = (*podcastPlugin)(nil)
-	_ scheduler.CallbackProvider        = (*podcastPlugin)(nil)
-	_ podcast.GetChannelsProvider       = (*podcastPlugin)(nil)
-	_ podcast.GetChannelProvider        = (*podcastPlugin)(nil)
-	_ podcast.GetNewestEpisodesProvider = (*podcastPlugin)(nil)
-	_ podcast.GetEpisodeProvider        = (*podcastPlugin)(nil)
-	_ podcast.CreateChannelProvider     = (*podcastPlugin)(nil)
-	_ podcast.RefreshChannelsProvider   = (*podcastPlugin)(nil)
-	_ podcast.DownloadEpisodeProvider   = (*podcastPlugin)(nil)
-	_ podcast.DeleteChannelProvider     = (*podcastPlugin)(nil)
-	_ podcast.DeleteEpisodeProvider     = (*podcastPlugin)(nil)
+	_ lifecycle.InitProvider             = (*podcastPlugin)(nil)
+	_ scheduler.CallbackProvider         = (*podcastPlugin)(nil)
+	_ podcast.GetChannelsProvider        = (*podcastPlugin)(nil)
+	_ podcast.GetChannelProvider         = (*podcastPlugin)(nil)
+	_ podcast.GetNewestEpisodesProvider  = (*podcastPlugin)(nil)
+	_ podcast.GetEpisodeProvider         = (*podcastPlugin)(nil)
+	_ podcast.CreateChannelProvider      = (*podcastPlugin)(nil)
+	_ podcast.RefreshChannelsProvider    = (*podcastPlugin)(nil)
+	_ podcast.DownloadEpisodeProvider    = (*podcastPlugin)(nil)
+	_ podcast.DeleteChannelProvider      = (*podcastPlugin)(nil)
+	_ podcast.DeleteEpisodeProvider      = (*podcastPlugin)(nil)
+	_ podcast.SetEpisodeProgressProvider = (*podcastPlugin)(nil)
 )
 
 // ---------------- Persistence ----------------
@@ -95,6 +98,43 @@ func episodeID(chID, guid string) string {
 func channelID(feedURL string) string {
 	h := sha256.Sum256([]byte(feedURL))
 	return "ch-" + hex.EncodeToString(h[:])[:16]
+}
+
+// storedProgress is a user's listen state for one episode, kept in the
+// KVStore so it survives restarts and follows the account.
+type storedProgress struct {
+	PositionMs int64 `json:"positionMs"`
+	Played     bool  `json:"played"`
+}
+
+func episodeProgressKey(username, episodeID string) string {
+	h := sha256.Sum256([]byte(username + ":" + episodeID))
+	return episodeProgressPrefix + hex.EncodeToString(h[:])
+}
+
+// loadProgress reads a user's listen state for an episode.
+func loadProgress(username, episodeID string) storedProgress {
+	if username == "" {
+		return storedProgress{}
+	}
+	raw, exists, err := host.KVStoreGet(episodeProgressKey(username, episodeID))
+	if err != nil || !exists || len(raw) == 0 {
+		return storedProgress{}
+	}
+	var progress storedProgress
+	if err := json.Unmarshal(raw, &progress); err != nil {
+		return storedProgress{}
+	}
+	return progress
+}
+
+// withProgress fills each episode with the user's listen state.
+func withProgress(username string, episodes []podcast.PodcastEpisode) {
+	for i := range episodes {
+		progress := loadProgress(username, episodes[i].ID)
+		episodes[i].PositionMs = progress.PositionMs
+		episodes[i].Played = progress.Played
+	}
 }
 
 // loadChannel reads a channel and its episodes from the KVStore.
@@ -637,6 +677,11 @@ func (p *podcastPlugin) GetChannels(req podcast.GetPodcastChannelsRequest) (*pod
 	if err != nil {
 		return nil, err
 	}
+	if req.IncludeEpisodes {
+		for i := range channels {
+			withProgress(req.Username, channels[i].Episodes)
+		}
+	}
 	return &podcast.GetPodcastChannelsResponse{Channels: channels}, nil
 }
 
@@ -651,6 +696,7 @@ func (p *podcastPlugin) GetChannel(req podcast.GetPodcastChannelRequest) (*podca
 	ch := sc.Channel
 	if req.IncludeEpisodes {
 		ch.Episodes = append([]podcast.PodcastEpisode(nil), sc.Episodes...)
+		withProgress(req.Username, ch.Episodes)
 	}
 	return &podcast.GetPodcastChannelResponse{Channel: ch}, nil
 }
@@ -677,6 +723,7 @@ func (p *podcastPlugin) GetNewestEpisodes(req podcast.GetNewestEpisodesRequest) 
 	if req.Count > 0 && int(req.Count) < len(all) {
 		all = all[:req.Count]
 	}
+	withProgress(req.Username, all)
 	return &podcast.GetNewestEpisodesResponse{Episodes: all}, nil
 }
 
@@ -695,11 +742,33 @@ func (p *podcastPlugin) GetEpisode(req podcast.GetPodcastEpisodeRequest) (*podca
 		}
 		for _, ep := range sc.Episodes {
 			if ep.ID == req.ID {
+				progress := loadProgress(req.Username, ep.ID)
+				ep.PositionMs = progress.PositionMs
+				ep.Played = progress.Played
 				return &podcast.GetPodcastEpisodeResponse{Episode: &ep}, nil
 			}
 		}
 	}
 	return &podcast.GetPodcastEpisodeResponse{}, nil
+}
+
+// SetEpisodeProgress records a user's listen state for an episode, so the
+// position and the played flag follow the account across devices.
+func (p *podcastPlugin) SetEpisodeProgress(req podcast.SetEpisodeProgressRequest) (*podcast.SetEpisodeProgressResponse, error) {
+	if strings.TrimSpace(req.EpisodeID) == "" {
+		return nil, errors.New("episode ID is required")
+	}
+	data, err := json.Marshal(storedProgress{
+		PositionMs: req.PositionMs,
+		Played:     req.Played,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := host.KVStoreSet(episodeProgressKey(req.Username, req.EpisodeID), data); err != nil {
+		return nil, err
+	}
+	return &podcast.SetEpisodeProgressResponse{}, nil
 }
 
 func (p *podcastPlugin) CreateChannel(req podcast.CreatePodcastChannelRequest) (*podcast.CreatePodcastChannelResponse, error) {

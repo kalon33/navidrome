@@ -65,6 +65,11 @@ type ReportPlaybackParams struct {
 	IgnoreScrobble bool
 	ClientId       string
 	ClientName     string
+	// Resolved is the media the report is about, already loaded by the API
+	// layer for media that is not a library media file - a podcast episode.
+	// When set it is used instead of a datastore lookup, and the play count
+	// and scrobble submission are skipped.
+	Resolved *model.MediaFile
 }
 
 type nowPlayingEntry struct {
@@ -278,6 +283,16 @@ func remainingTTL(durationSec float32, positionMs int64, rate float64) time.Dura
 	return time.Duration(remainingSec+5) * time.Second
 }
 
+// resolveMedia finds the media a playback report is about. Podcast episodes
+// are resolved by the API layer and passed in fully formed, as they are not
+// library media files.
+func (p *playTracker) resolveMedia(ctx context.Context, params ReportPlaybackParams) (*model.MediaFile, error) {
+	if params.Resolved != nil {
+		return params.Resolved, nil
+	}
+	return p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
+}
+
 func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackParams) error {
 	player, _ := request.PlayerFrom(ctx)
 	user, _ := request.UserFrom(ctx)
@@ -299,7 +314,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 			log.Trace(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
 			return nil
 		}
-		mf, err := p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
+		mf, err := p.resolveMedia(ctx, params)
 		if err != nil {
 			return err
 		}
@@ -334,7 +349,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	case StatePlaying, StatePaused:
 		info, getErr := p.playMap.Get(key)
 		if getErr != nil || info.MediaFile.ID != params.MediaId {
-			mf, err := p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
+			mf, err := p.resolveMedia(ctx, params)
 			if err != nil {
 				return err
 			}
@@ -367,72 +382,10 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		p.enqueuePlaybackReport(ctx, info, filtered)
 
 	case StateStopped:
-		var loadedMF *model.MediaFile
-		haveVerdict := false
-		if !params.IgnoreScrobble {
-			mf, err := p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
-			if err != nil {
-				// If the track is not found, do not treat it as a fatal error.
-				// Log it and move on so that the session can still be closed
-				log.Warn(ctx, "Cannot find track for scrobbling", "id", params.MediaId, "user", user.UserName, err)
-			} else {
-				loadedMF = mf
-				filtered = p.isFilteredOut(ctx, mf)
-				haveVerdict = true
-				trackDurationMs := int64(mf.Duration * 1000)
-				threshold := min(trackDurationMs*50/100, 240_000)
-				if params.PositionMs >= threshold {
-					// To be consistent with Submit (/rest/scrobble?submission=true), play should be incremented even if
-					// scrobbling is disabled
-					err = p.incPlay(ctx, mf, now)
-					if err != nil {
-						log.Warn(ctx, "Error updating play counts", "id", mf.ID, "track", mf.Title, "user", user.UserName, err)
-					}
-					if player.ScrobbleEnabled {
-						p.dispatchScrobble(ctx, mf, now, filtered)
-					}
-				}
-			}
+		skipRest, err := p.reportStopped(ctx, params, player, user, key, clientId, client, now)
+		if err != nil || skipRest {
+			return err
 		}
-		p.sessionsMu.Lock()
-		info, getErr := p.playMap.Get(key)
-		// A late stop for a previous track must not end the current session nor reach
-		// playback reporters, or presence-style plugins would clear the active track.
-		if getErr == nil && info.MediaFile.ID != params.MediaId {
-			p.sessionsMu.Unlock()
-			log.Trace(ctx, "Ignoring out-of-order stopped report for different track", "clientId", clientId, "stoppedMediaId", params.MediaId, "currentMediaId", info.MediaFile.ID)
-			return nil
-		}
-		p.playMap.Remove(key)
-		p.sessionsMu.Unlock()
-		stoppedInfo := PlaybackSession{
-			UserId:       user.ID,
-			Username:     user.UserName,
-			PlayerId:     clientId,
-			PlayerName:   client,
-			State:        params.State,
-			PositionMs:   params.PositionMs,
-			PlaybackRate: params.PlaybackRate,
-			LastReport:   now,
-		}
-		if getErr == nil {
-			stoppedInfo.MediaFile = info.MediaFile
-			stoppedInfo.Start = info.Start
-		} else {
-			mf := loadedMF
-			if mf == nil {
-				var mfErr error
-				mf, mfErr = p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
-				if mfErr != nil {
-					return mfErr
-				}
-			}
-			stoppedInfo.MediaFile = *mf
-		}
-		if !haveVerdict {
-			filtered = p.isFilteredOut(ctx, &stoppedInfo.MediaFile)
-		}
-		p.enqueuePlaybackReport(ctx, stoppedInfo, filtered)
 	}
 
 	if conf.Server().EnableNowPlaying {
@@ -456,6 +409,94 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	}
 
 	return nil
+}
+
+// reportStopped closes the playback session after a stopped report, running
+// the play-count and scrobble side effects for library tracks. It returns
+// true when the rest of the report handling must be skipped, which keeps a
+// late stop for a previous track from ending the current session.
+func (p *playTracker) reportStopped(ctx context.Context, params ReportPlaybackParams, player model.Player,
+	user model.User, key, clientId, client string, now time.Time,
+) (bool, error) {
+	loadedMF, filtered, haveVerdict := p.stoppedScrobble(ctx, params, player, user, now)
+
+	p.sessionsMu.Lock()
+	info, getErr := p.playMap.Get(key)
+	// A late stop for a previous track must not end the current session nor reach
+	// playback reporters, or presence-style plugins would clear the active track.
+	if getErr == nil && info.MediaFile.ID != params.MediaId {
+		p.sessionsMu.Unlock()
+		log.Trace(ctx, "Ignoring out-of-order stopped report for different track", "clientId", clientId, "stoppedMediaId", params.MediaId, "currentMediaId", info.MediaFile.ID)
+		return true, nil
+	}
+	p.playMap.Remove(key)
+	p.sessionsMu.Unlock()
+	stoppedInfo := PlaybackSession{
+		UserId:       user.ID,
+		Username:     user.UserName,
+		PlayerId:     clientId,
+		PlayerName:   client,
+		State:        params.State,
+		PositionMs:   params.PositionMs,
+		PlaybackRate: params.PlaybackRate,
+		LastReport:   now,
+	}
+	if getErr == nil {
+		stoppedInfo.MediaFile = info.MediaFile
+		stoppedInfo.Start = info.Start
+	} else {
+		mf := loadedMF
+		if mf == nil {
+			mf = params.Resolved
+		}
+		if mf == nil {
+			var mfErr error
+			mf, mfErr = p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
+			if mfErr != nil {
+				return false, mfErr
+			}
+		}
+		stoppedInfo.MediaFile = *mf
+	}
+	if !haveVerdict {
+		filtered = p.isFilteredOut(ctx, &stoppedInfo.MediaFile)
+	}
+	p.enqueuePlaybackReport(ctx, stoppedInfo, filtered)
+	return false, nil
+}
+
+// stoppedScrobble runs the play-count and scrobble side effects of a stopped
+// report for a library track, once the scrobble threshold is reached. It
+// returns the loaded media file along with the filter verdict taken before
+// incPlay, so a filter flip caused by the play count itself cannot change the
+// scrobble decision. Podcast episodes resolved upstream and scrobble-
+// suppressed reports carry no side effects, so they load nothing.
+func (p *playTracker) stoppedScrobble(ctx context.Context, params ReportPlaybackParams,
+	player model.Player, user model.User, now time.Time,
+) (*model.MediaFile, bool, bool) {
+	if params.Resolved != nil || params.IgnoreScrobble {
+		return nil, false, false
+	}
+	mf, err := p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
+	if err != nil {
+		// If the track is not found, do not treat it as a fatal error.
+		// Log it and move on so that the session can still be closed
+		log.Warn(ctx, "Cannot find track for scrobbling", "id", params.MediaId, "user", user.UserName, err)
+		return nil, false, false
+	}
+	filtered := p.isFilteredOut(ctx, mf)
+	trackDurationMs := int64(mf.Duration * 1000)
+	if params.PositionMs >= min(trackDurationMs*50/100, 240_000) {
+		// To be consistent with Submit (/rest/scrobble?submission=true), play should be incremented even if
+		// scrobbling is disabled
+		if err := p.incPlay(ctx, mf, now); err != nil {
+			log.Warn(ctx, "Error updating play counts", "id", mf.ID, "track", mf.Title, "user", user.UserName, err)
+		}
+		if player.ScrobbleEnabled {
+			p.dispatchScrobble(ctx, mf, now, filtered)
+		}
+	}
+	return mf, filtered, true
 }
 
 func (p *playTracker) GetNowPlaying(ctx context.Context) ([]PlaybackSession, error) {

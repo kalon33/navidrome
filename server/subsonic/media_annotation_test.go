@@ -12,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
+	"github.com/navidrome/navidrome/plugins/capabilities"
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	. "github.com/onsi/ginkgo/v2"
@@ -165,6 +166,107 @@ var _ = Describe("MediaAnnotationController", func() {
 			Expect(playTracker.ReportedPlayback[0].IgnoreScrobble).To(BeFalse())
 			Expect(playTracker.ReportedPlayback[0].ClientId).To(Equal("p1"))
 			Expect(playTracker.ReportedPlayback[0].ClientName).To(BeEmpty())
+		})
+	})
+
+	Describe("podcast episodes", func() {
+		var podcastEngine *fakePodcastEngine
+
+		newPodcastEpisodeRequest := func(params ...string) *http.Request {
+			return newGetRequest(params...)
+		}
+
+		BeforeEach(func() {
+			podcastEngine = &fakePodcastEngine{
+				hasProvider: true,
+				channel: &capabilities.PodcastChannel{
+					ID:    "ch-1",
+					Title: "Channel One",
+				},
+				episode: &capabilities.PodcastEpisode{
+					ID:        "ep-1",
+					ChannelID: "ch-1",
+					Title:     "Episode 1",
+					Duration:  300,
+				},
+			}
+			router.podcast = podcastEngine
+		})
+
+		It("routes podcast mediaType reports to the episode and records the position", func() {
+			r := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=5000", "state=playing")
+
+			_, err := router.ReportPlayback(r)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playTracker.ReportedPlayback).To(HaveLen(1))
+			Expect(playTracker.ReportedPlayback[0].Resolved).ToNot(BeNil())
+			Expect(playTracker.ReportedPlayback[0].Resolved.Title).To(Equal("Episode 1"))
+			Expect(podcastEngine.progressCalls).To(ConsistOf(episodeProgressCall{
+				episodeID: "ep-1", positionMs: 5000, played: false,
+			}))
+		})
+
+		It("routes ep- prefixed ids even when the client reports them as songs", func() {
+			r := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=song", "positionMs=2500", "state=paused")
+
+			_, err := router.ReportPlayback(r)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playTracker.ReportedPlayback[0].Resolved).ToNot(BeNil())
+			Expect(podcastEngine.progressCalls).To(ConsistOf(episodeProgressCall{
+				episodeID: "ep-1", positionMs: 2500, played: false,
+			}))
+		})
+
+		It("marks the episode played on stop only past the scrobble threshold", func() {
+			done := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=200000", "state=stopped")
+			_, err := router.ReportPlayback(done)
+			Expect(err).ToNot(HaveOccurred())
+
+			partial := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=10000", "state=stopped")
+			_, err = router.ReportPlayback(partial)
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(podcastEngine.progressCalls).To(ConsistOf(
+				episodeProgressCall{episodeID: "ep-1", positionMs: 200000, played: true},
+				episodeProgressCall{episodeID: "ep-1", positionMs: 10000, played: false},
+			))
+		})
+
+		It("returns data not found when the episode does not exist", func() {
+			podcastEngine.episode = nil
+			r := newPodcastEpisodeRequest("mediaId=ep-9", "mediaType=podcast", "positionMs=0", "state=playing")
+
+			_, err := router.ReportPlayback(r)
+
+			Expect(err).To(HaveOccurred())
+			Expect(mapToSubsonicError(GinkgoT().Context(), err).code).To(Equal(responses.ErrorDataNotFound))
+		})
+
+		It("marks scrobbled episodes as played without submitting them", func() {
+			r := newGetRequest("id=ep-1")
+
+			_, err := router.Scrobble(r)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playTracker.Submissions).To(BeEmpty())
+			Expect(podcastEngine.progressCalls).To(ConsistOf(episodeProgressCall{
+				episodeID: "ep-1", positionMs: 0, played: true,
+			}))
+		})
+
+		It("keeps regular ids in the scrobble batch alongside episodes", func() {
+			r := newGetRequest("id=ep-1", "id=12")
+
+			_, err := router.Scrobble(r)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playTracker.Submissions).To(HaveLen(1))
+			Expect(playTracker.Submissions[0].TrackID).To(Equal("12"))
+			Expect(podcastEngine.progressCalls).To(ConsistOf(episodeProgressCall{
+				episodeID: "ep-1", positionMs: 0, played: true,
+			}))
 		})
 	})
 

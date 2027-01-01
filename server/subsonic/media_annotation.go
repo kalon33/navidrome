@@ -13,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/plugins/capabilities"
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	"github.com/navidrome/navidrome/utils/req"
@@ -208,8 +209,10 @@ func (api *Router) scrobblerSubmit(ctx context.Context, ids []string, times []ti
 	log.Debug(ctx, "Scrobbling tracks", "ids", ids, "times", times)
 	for i, id := range ids {
 		// Podcast episodes are not library media files and carry no
-		// scrobble metadata; skip them instead of failing the whole batch.
+		// scrobble metadata; record their listen state instead and keep
+		// them out of the music scrobble batch.
 		if strings.HasPrefix(id, "ep-") {
+			api.markEpisodePlayed(ctx, id)
 			continue
 		}
 		var t time.Time
@@ -259,39 +262,16 @@ func (api *Router) scrobblerNowPlaying(ctx context.Context, trackId string, posi
 }
 
 func (api *Router) ReportPlayback(r *http.Request) (*responses.Subsonic, error) {
-	p := req.Params(r)
-	mediaId, err := p.String("mediaId")
+	params, mediaType, err := reportPlaybackParams(r)
 	if err != nil {
 		return nil, err
 	}
-	mediaType, err := p.String("mediaType")
-	if err != nil {
-		return nil, err
-	}
-	positionMs, err := p.Int64("positionMs")
-	if err != nil {
-		return nil, err
-	}
-	if positionMs < 0 {
-		return nil, newError(responses.ErrorGeneric, "positionMs must be non-negative")
-	}
-	state, err := p.String("state")
-	if err != nil {
-		return nil, err
-	}
-
-	if !scrobbler.ValidStates[state] {
-		return nil, newError(responses.ErrorGeneric, "Invalid state: %s", state)
-	}
-
-	playbackRate := p.Float64Or("playbackRate", 1.0)
-	if math.IsNaN(playbackRate) || math.IsInf(playbackRate, 0) || playbackRate <= 0 {
-		return nil, newError(responses.ErrorGeneric, "playbackRate must be a finite positive number")
-	}
-	ignoreScrobble := p.BoolOr("ignoreScrobble", false)
+	mediaId := params.MediaId
 
 	ctx := r.Context()
-	if mediaType != "song" {
+	// OpenSubsonic defines mediaType as either song or podcast; anything else
+	// is treated as a song for the benefit of older clients.
+	if mediaType != "song" && mediaType != "podcast" {
 		log.Warn(ctx, "reportPlayback received unsupported mediaType", "mediaType", mediaType, "mediaId", mediaId)
 	}
 
@@ -301,20 +281,115 @@ func (api *Router) ReportPlayback(r *http.Request) (*responses.Subsonic, error) 
 	if !ok {
 		clientId = player.ID
 	}
+	params.ClientId = clientId
+	params.ClientName = client
 
-	err = api.scrobbler.ReportPlayback(ctx, scrobbler.ReportPlaybackParams{
+	// Podcast episodes are not library media files. Resolve them through the
+	// podcast plugin so the report runs through the regular playback session,
+	// and so the listen state follows the account across devices. The ep-
+	// prefix keeps older clients that report episodes as songs working.
+	episode, err := api.resolvePodcastEpisode(ctx, mediaId, mediaType)
+	if err != nil {
+		return nil, err
+	}
+	if episode != nil {
+		channelTitle := api.podcastChannelTitle(ctx, episode.ChannelID)
+		params.Resolved = episodeMediaFile(ctx, *episode, channelTitle)
+	}
+
+	err = api.scrobbler.ReportPlayback(ctx, params)
+	if err != nil {
+		log.Error(ctx, "Error in ReportPlayback", "mediaId", mediaId, "state", params.State, err)
+		return nil, err
+	}
+
+	if episode != nil {
+		api.reportEpisodeProgress(ctx, *episode, params.PositionMs, params.State)
+	}
+
+	return newResponse(), nil
+}
+
+func reportPlaybackParams(r *http.Request) (scrobbler.ReportPlaybackParams, string, error) {
+	p := req.Params(r)
+	mediaId, err := p.String("mediaId")
+	if err != nil {
+		return scrobbler.ReportPlaybackParams{}, "", err
+	}
+	mediaType, err := p.String("mediaType")
+	if err != nil {
+		return scrobbler.ReportPlaybackParams{}, "", err
+	}
+	positionMs, err := p.Int64("positionMs")
+	if err != nil {
+		return scrobbler.ReportPlaybackParams{}, "", err
+	}
+	if positionMs < 0 {
+		return scrobbler.ReportPlaybackParams{}, "", newError(responses.ErrorGeneric, "positionMs must be non-negative")
+	}
+	state, err := p.String("state")
+	if err != nil {
+		return scrobbler.ReportPlaybackParams{}, "", err
+	}
+	if !scrobbler.ValidStates[state] {
+		return scrobbler.ReportPlaybackParams{}, "", newError(responses.ErrorGeneric, "Invalid state: %s", state)
+	}
+	playbackRate := p.Float64Or("playbackRate", 1.0)
+	if math.IsNaN(playbackRate) || math.IsInf(playbackRate, 0) || playbackRate <= 0 {
+		return scrobbler.ReportPlaybackParams{}, "", newError(responses.ErrorGeneric, "playbackRate must be a finite positive number")
+	}
+	return scrobbler.ReportPlaybackParams{
 		MediaId:        mediaId,
 		PositionMs:     positionMs,
 		State:          state,
 		PlaybackRate:   playbackRate,
-		IgnoreScrobble: ignoreScrobble,
-		ClientId:       clientId,
-		ClientName:     client,
-	})
-	if err != nil {
-		log.Error(ctx, "Error in ReportPlayback", "mediaId", mediaId, "state", state, err)
-		return nil, err
-	}
+		IgnoreScrobble: p.BoolOr("ignoreScrobble", false),
+	}, mediaType, nil
+}
 
-	return newResponse(), nil
+// resolvePodcastEpisode returns the podcast episode behind a playback report
+// when the report targets one, or nil for a regular library track.
+func (api *Router) resolvePodcastEpisode(ctx context.Context, mediaId, mediaType string) (*capabilities.PodcastEpisode, error) {
+	if mediaType != "podcast" && !strings.HasPrefix(mediaId, "ep-") {
+		return nil, nil
+	}
+	if api.podcast == nil {
+		return nil, newError(responses.ErrorDataNotFound, "data not found")
+	}
+	episode, err := api.podcast.GetEpisode(ctx, mediaId)
+	if err != nil || episode == nil {
+		return nil, newError(responses.ErrorDataNotFound, "data not found")
+	}
+	return episode, nil
+}
+
+// markEpisodePlayed records that the user finished a podcast episode. The
+// plugin is the source of truth for the listen state, so a plugin without the
+// set-episode-progress export simply keeps none.
+func (api *Router) markEpisodePlayed(ctx context.Context, id string) {
+	if api.podcast == nil {
+		return
+	}
+	if err := api.podcast.SetEpisodeProgress(ctx, id, 0, true); err != nil {
+		log.Debug(ctx, "Could not record the episode as played", "id", id, err)
+	}
+}
+
+// reportEpisodeProgress turns a playback report for a podcast episode into the
+// episode's listen state: the position while listening, and played once the
+// user got as far as the scrobble threshold.
+func (api *Router) reportEpisodeProgress(ctx context.Context, episode capabilities.PodcastEpisode, positionMs int64, state string) {
+	switch state {
+	case scrobbler.StatePlaying, scrobbler.StatePaused:
+		if err := api.podcast.SetEpisodeProgress(ctx, episode.ID, positionMs, false); err != nil {
+			log.Debug(ctx, "Could not record the episode position", "id", episode.ID, err)
+		}
+	case scrobbler.StateStopped:
+		durationMs := int64(episode.Duration) * 1000
+		threshold := min(durationMs*50/100, 240_000)
+		played := positionMs >= threshold
+		if err := api.podcast.SetEpisodeProgress(ctx, episode.ID, positionMs, played); err != nil {
+			log.Debug(ctx, "Could not record the episode position", "id", episode.ID, err)
+		}
+	}
 }

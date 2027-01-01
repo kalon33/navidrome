@@ -24,6 +24,7 @@ type Provider interface {
 	DownloadEpisode(ctx context.Context, id string) (*capabilities.PodcastEpisode, error)
 	DeleteChannel(ctx context.Context, id string) error
 	DeleteEpisode(ctx context.Context, id string) error
+	SetEpisodeProgress(ctx context.Context, id string, positionMs int64, played bool) error
 }
 
 // PluginLoader discovers and loads podcast provider plugins.
@@ -54,6 +55,7 @@ type Engine interface {
 	DownloadEpisode(ctx context.Context, id string) (*capabilities.PodcastEpisode, error)
 	DeleteChannel(ctx context.Context, id string) error
 	DeleteEpisode(ctx context.Context, id string) error
+	SetEpisodeProgress(ctx context.Context, id string, positionMs int64, played bool) error
 }
 
 var _ Engine = (*Podcast)(nil)
@@ -184,6 +186,22 @@ func (p *Podcast) DeleteEpisode(ctx context.Context, id string) error {
 	}
 	if err := provider.DeleteEpisode(ctx, id); err != nil {
 		log.Error(ctx, "Plugin DeleteEpisode failed", "id", id, err)
+		return err
+	}
+	return nil
+}
+
+// SetEpisodeProgress records a user's position in an episode and whether they
+// finished it. Plugins that do not export nd_podcast_set_episode_progress
+// report it as not implemented; callers treat that as best effort.
+func (p *Podcast) SetEpisodeProgress(ctx context.Context, id string, positionMs int64, played bool) error {
+	provider, err := p.loadProvider()
+	if err != nil {
+		return err
+	}
+	err = provider.SetEpisodeProgress(ctx, id, positionMs, played)
+	if err != nil {
+		log.Error(ctx, "Plugin SetEpisodeProgress failed", "id", id, err)
 		return err
 	}
 	return nil

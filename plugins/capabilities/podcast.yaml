@@ -1,7 +1,8 @@
 version: v1-draft
 exports:
     nd_podcast_get_channels:
-        description: GetChannels returns all podcast channels the plugin subscribes to,
+        description: |-
+            GetChannels returns all podcast channels the plugin subscribes to,
             optionally including their episodes.
         input:
             $ref: '#/components/schemas/GetPodcastChannelsRequest'
@@ -10,7 +11,8 @@ exports:
             $ref: '#/components/schemas/GetPodcastChannelsResponse'
             contentType: application/json
     nd_podcast_get_channel:
-        description: GetChannel returns a single podcast channel by ID, optionally including
+        description: |-
+            GetChannel returns a single podcast channel by ID, optionally including
             its episodes.
         input:
             $ref: '#/components/schemas/GetPodcastChannelRequest'
@@ -35,8 +37,7 @@ exports:
             $ref: '#/components/schemas/GetPodcastEpisodeResponse'
             contentType: application/json
     nd_podcast_create_channel:
-        description: CreateChannel subscribes to a new podcast channel from the given feed
-            URL.
+        description: CreateChannel subscribes to a new podcast channel from the given feed URL.
         input:
             $ref: '#/components/schemas/CreatePodcastChannelRequest'
             contentType: application/json
@@ -44,7 +45,8 @@ exports:
             $ref: '#/components/schemas/CreatePodcastChannelResponse'
             contentType: application/json
     nd_podcast_refresh_channels:
-        description: RefreshChannels requests the plugin to check for new podcast episodes.
+        description: |-
+            RefreshChannels requests the plugin to check for new podcast episodes.
             If ChannelIDs is empty, all channels are refreshed.
         input:
             $ref: '#/components/schemas/RefreshPodcastsRequest'
@@ -53,8 +55,9 @@ exports:
             $ref: '#/components/schemas/RefreshPodcastsResponse'
             contentType: application/json
     nd_podcast_download_episode:
-        description: DownloadEpisode requests the plugin to start downloading a given podcast
-            episode.
+        description: |-
+            DownloadEpisode requests the plugin to start downloading a given
+            podcast episode.
         input:
             $ref: '#/components/schemas/DownloadPodcastEpisodeRequest'
             contentType: application/json
@@ -77,81 +80,20 @@ exports:
         output:
             $ref: '#/components/schemas/DeletePodcastEpisodeResponse'
             contentType: application/json
+    nd_podcast_set_episode_progress:
+        description: |-
+            SetEpisodeProgress records a user's position in an episode and whether
+            they finished it. Clients report this through reportPlayback and
+            scrobble, so the listen state follows the account across devices.
+            This method is optional.
+        input:
+            $ref: '#/components/schemas/SetEpisodeProgressRequest'
+            contentType: application/json
+        output:
+            $ref: '#/components/schemas/SetEpisodeProgressResponse'
+            contentType: application/json
 components:
     schemas:
-        GetPodcastChannelsRequest:
-            description: GetPodcastChannelsRequest is the request for GetChannels.
-            properties:
-                includeEpisodes:
-                    type: boolean
-                    description: IncludeEpisodes controls whether episodes are returned with
-                        each channel.
-            required:
-                - includeEpisodes
-        GetPodcastChannelsResponse:
-            description: GetPodcastChannelsResponse is the response for GetChannels.
-            properties:
-                channels:
-                    type: array
-                    description: Channels is the list of podcast channels.
-                    items:
-                        $ref: '#/components/schemas/PodcastChannel'
-            required:
-                - channels
-        GetPodcastChannelRequest:
-            description: GetPodcastChannelRequest is the request for GetChannel.
-            properties:
-                id:
-                    type: string
-                    description: ID is the channel ID.
-                includeEpisodes:
-                    type: boolean
-                    description: IncludeEpisodes controls whether episodes are returned with
-                        the channel.
-            required:
-                - id
-                - includeEpisodes
-        GetPodcastChannelResponse:
-            description: GetPodcastChannelResponse is the response for GetChannel.
-            properties:
-                channel:
-                    $ref: '#/components/schemas/PodcastChannel'
-                    description: Channel is the requested podcast channel.
-            required:
-                - channel
-        GetNewestEpisodesRequest:
-            description: GetNewestEpisodesRequest is the request for GetNewestEpisodes.
-            properties:
-                count:
-                    type: integer
-                    format: int32
-                    description: Count is the maximum number of episodes to return.
-            required:
-                - count
-        GetNewestEpisodesResponse:
-            description: GetNewestEpisodesResponse is the response for GetNewestEpisodes.
-            properties:
-                episodes:
-                    type: array
-                    description: Episodes is the list of most recently published episodes.
-                    items:
-                        $ref: '#/components/schemas/PodcastEpisode'
-            required:
-                - episodes
-        GetPodcastEpisodeRequest:
-            description: GetPodcastEpisodeRequest is the request for GetEpisode.
-            properties:
-                id:
-                    type: string
-                    description: ID is the podcast episode ID.
-            required:
-                - id
-        GetPodcastEpisodeResponse:
-            description: GetPodcastEpisodeResponse is the response for GetEpisode.
-            properties:
-                episode:
-                    $ref: '#/components/schemas/PodcastEpisode'
-                    description: Episode is the requested podcast episode.
         CreatePodcastChannelRequest:
             description: CreatePodcastChannelRequest is the request for CreateChannel.
             properties:
@@ -165,39 +107,10 @@ components:
             properties:
                 channel:
                     $ref: '#/components/schemas/PodcastChannel'
-                    description: Channel is the newly created podcast channel, if the plugin
-                        created it synchronously. May be empty when creation is deferred.
-        RefreshPodcastsRequest:
-            description: RefreshPodcastsRequest is the request for RefreshChannels.
-            properties:
-                channelIds:
-                    type: array
-                    description: ChannelIDs is the list of channel IDs to refresh. When empty,
-                        the plugin should refresh all channels.
-                    items:
-                        type: string
-        RefreshPodcastsResponse:
-            description: RefreshPodcastsResponse is the response for RefreshChannels.
-            properties:
-                refreshed:
-                    type: array
-                    description: Refreshed is the list of channel IDs that were refreshed.
-                    items:
-                        type: string
-        DownloadPodcastEpisodeRequest:
-            description: DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
-            properties:
-                id:
-                    type: string
-                    description: ID is the podcast episode ID to download.
-            required:
-                - id
-        DownloadPodcastEpisodeResponse:
-            description: DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
-            properties:
-                episode:
-                    $ref: '#/components/schemas/PodcastEpisode'
-                    description: Episode is the updated episode, with its new status, if available.
+                    description: |-
+                        Channel is the newly created podcast channel, if the plugin created it
+                        synchronously. May be empty when creation is deferred.
+                    nullable: true
         DeletePodcastChannelRequest:
             description: DeletePodcastChannelRequest is the request for DeleteChannel.
             properties:
@@ -230,6 +143,113 @@ components:
                     description: Deleted is true when the episode was deleted.
             required:
                 - deleted
+        DownloadPodcastEpisodeRequest:
+            description: DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
+            properties:
+                id:
+                    type: string
+                    description: ID is the podcast episode ID to download.
+            required:
+                - id
+        DownloadPodcastEpisodeResponse:
+            description: DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
+            properties:
+                episode:
+                    $ref: '#/components/schemas/PodcastEpisode'
+                    description: Episode is the updated episode, with its new status, if available.
+                    nullable: true
+        GetNewestEpisodesRequest:
+            description: GetNewestEpisodesRequest is the request for GetNewestEpisodes.
+            properties:
+                count:
+                    type: integer
+                    format: int32
+                    description: Count is the maximum number of episodes to return.
+                username:
+                    type: string
+                    description: |-
+                        Username is the user the episodes are served to, when known, so
+                        per-user progress can be filled in.
+            required:
+                - count
+        GetNewestEpisodesResponse:
+            description: GetNewestEpisodesResponse is the response for GetNewestEpisodes.
+            properties:
+                episodes:
+                    type: array
+                    description: Episodes is the list of most recently published episodes.
+                    items:
+                        $ref: '#/components/schemas/PodcastEpisode'
+            required:
+                - episodes
+        GetPodcastChannelRequest:
+            description: GetPodcastChannelRequest is the request for GetChannel.
+            properties:
+                id:
+                    type: string
+                    description: ID is the channel ID.
+                includeEpisodes:
+                    type: boolean
+                    description: IncludeEpisodes controls whether episodes are returned with the channel.
+                username:
+                    type: string
+                    description: |-
+                        Username is the user the channel is served to, when known, so
+                        per-user progress can be filled in.
+            required:
+                - id
+                - includeEpisodes
+        GetPodcastChannelResponse:
+            description: GetPodcastChannelResponse is the response for GetChannel.
+            properties:
+                channel:
+                    $ref: '#/components/schemas/PodcastChannel'
+                    description: Channel is the requested podcast channel.
+            required:
+                - channel
+        GetPodcastChannelsRequest:
+            description: GetPodcastChannelsRequest is the request for GetChannels.
+            properties:
+                includeEpisodes:
+                    type: boolean
+                    description: IncludeEpisodes controls whether episodes are returned with each channel.
+                username:
+                    type: string
+                    description: |-
+                        Username is the user the channels are served to, when known, so
+                        per-user progress can be filled in.
+            required:
+                - includeEpisodes
+        GetPodcastChannelsResponse:
+            description: GetPodcastChannelsResponse is the response for GetChannels.
+            properties:
+                channels:
+                    type: array
+                    description: Channels is the list of podcast channels.
+                    items:
+                        $ref: '#/components/schemas/PodcastChannel'
+            required:
+                - channels
+        GetPodcastEpisodeRequest:
+            description: GetPodcastEpisodeRequest is the request for GetEpisode.
+            properties:
+                id:
+                    type: string
+                    description: ID is the podcast episode ID.
+                username:
+                    type: string
+                    description: |-
+                        Username is the user the episode is served to, when known, so
+                        per-user progress can be filled in.
+            required:
+                - id
+        GetPodcastEpisodeResponse:
+            description: GetPodcastEpisodeResponse is the response for GetEpisode.
+            properties:
+                episode:
+                    $ref: '#/components/schemas/PodcastEpisode'
+                    description: Episode is the requested podcast episode.
+                    nullable: true
         PodcastChannel:
             description: PodcastChannel represents a podcast channel (RSS feed subscription).
             properties:
@@ -252,15 +272,8 @@ components:
                     type: string
                     description: OriginalImageUrl is the URL of the original channel image.
                 status:
-                    type: string
+                    $ref: '#/components/schemas/PodcastStatus'
                     description: Status is the channel status.
-                    enum:
-                        - new
-                        - downloading
-                        - completed
-                        - error
-                        - deleted
-                        - skipped
                 errorMessage:
                     type: string
                     description: ErrorMessage is an error message, if status is "error".
@@ -281,13 +294,13 @@ components:
                     description: ID is the episode ID.
                 streamId:
                     type: string
-                    description: StreamID is the ID used for streaming the episode. When the
-                        episode is downloaded, this may be a library media file ID; otherwise
-                        it may be the episode ID itself or empty.
+                    description: |-
+                        StreamID is the ID used for streaming the episode. When the episode is
+                        downloaded, this may be a library media file ID; otherwise it may be the
+                        episode ID itself or empty.
                 channelId:
                     type: string
-                    description: ChannelID is the ID of the podcast channel this episode belongs
-                        to.
+                    description: ChannelID is the ID of the podcast channel this episode belongs to.
                 title:
                     type: string
                     description: Title is the episode title.
@@ -300,26 +313,18 @@ components:
                 artist:
                     type: string
                     description: |-
-                        Artist is the episode's own artist/author (e.g. the RSS itunes:author
-                        or id3 artist tag), when the feed provides one. When empty, Navidrome
-                        falls back to the channel's title (the feed name).
+                        Artist is the episode's own artist/author (e.g. the RSS itunes:author or
+                        id3 artist tag), when the feed provides one. When empty, Navidrome falls
+                        back to the channel's title (the feed name).
                 status:
-                    type: string
+                    $ref: '#/components/schemas/PodcastStatus'
                     description: Status is the episode status.
-                    enum:
-                        - new
-                        - downloading
-                        - completed
-                        - error
-                        - deleted
-                        - skipped
                 errorMessage:
                     type: string
                     description: ErrorMessage is an error message, if status is "error".
                 streamUrl:
                     type: string
-                    description: StreamURL is the URL to stream the episode from (when not
-                        downloaded).
+                    description: StreamURL is the URL to stream the episode from (when not downloaded).
                 coverArt:
                     type: string
                     description: CoverArt is an ID used for retrieving cover art.
@@ -351,7 +356,79 @@ components:
                 path:
                     type: string
                     description: Path is the relative path of the downloaded file, if available.
+                positionMs:
+                    type: integer
+                    format: int64
+                    description: |-
+                        PositionMs is the user's playback position in milliseconds, as
+                        reported through reportPlayback. Plugins serving multiple users keep
+                        this per account.
+                played:
+                    type: boolean
+                    description: Played is true when the user finished listening to the episode.
             required:
                 - id
                 - channelId
                 - status
+        RefreshPodcastsRequest:
+            description: RefreshPodcastsRequest is the request for RefreshChannels.
+            properties:
+                channelIds:
+                    type: array
+                    description: |-
+                        ChannelIDs is the list of channel IDs to refresh. When empty, the plugin
+                        should refresh all channels.
+                    items:
+                        type: string
+        RefreshPodcastsResponse:
+            description: RefreshPodcastsResponse is the response for RefreshChannels.
+            properties:
+                refreshed:
+                    type: array
+                    description: Refreshed is the list of channel IDs that were refreshed.
+                    items:
+                        type: string
+        SetEpisodeProgressRequest:
+            description: SetEpisodeProgressRequest is the request for SetEpisodeProgress.
+            properties:
+                episodeId:
+                    type: string
+                    description: EpisodeID is the episode ID the progress belongs to.
+                username:
+                    type: string
+                    description: |-
+                        Username is the user the progress belongs to, so the listen state can
+                        be kept per account.
+                positionMs:
+                    type: integer
+                    format: int64
+                    description: |-
+                        PositionMs is the playback position in milliseconds. 0 means the
+                        episode was not started, or was finished.
+                played:
+                    type: boolean
+                    description: Played is true when the user finished the episode.
+            required:
+                - episodeId
+                - username
+                - positionMs
+                - played
+        SetEpisodeProgressResponse:
+            description: SetEpisodeProgressResponse is the response for SetEpisodeProgress.
+            properties:
+                episode:
+                    $ref: '#/components/schemas/PodcastEpisode'
+                    description: Episode is the updated episode, when the plugin returns it.
+                    nullable: true
+        PodcastStatus:
+            description: |-
+                PodcastStatus is the status of a podcast channel or episode.
+                One of: "new", "downloading", "completed", "error", "deleted", "skipped".
+            type: string
+            enum:
+                - new
+                - downloading
+                - completed
+                - error
+                - deleted
+                - skipped

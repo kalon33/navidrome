@@ -569,6 +569,8 @@ type PodcastEpisode struct {
 	Description string `xml:"description,attr,omitempty" json:"description,omitempty"`
 	Status      string `xml:"status,attr"                json:"status"`
 	PublishDate string `xml:"publishDate,attr,omitempty" json:"publishDate,omitempty"`
+	PositionMs  int64  `xml:"positionMs,attr,omitempty"  json:"positionMs,omitempty"`
+	Played      bool   `xml:"played,attr,omitempty"      json:"played,omitempty"`
 }
 
 type JukeboxStatus struct {

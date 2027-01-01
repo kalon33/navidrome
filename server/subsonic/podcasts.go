@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/plugins/capabilities"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	"github.com/navidrome/navidrome/utils/req"
@@ -220,8 +221,36 @@ func toPodcastEpisode(ep capabilities.PodcastEpisode) responses.PodcastEpisode {
 		Description: ep.Description,
 		Status:      string(ep.Status),
 		PublishDate: ep.PublishDate,
+		PositionMs:  ep.PositionMs,
+		Played:      ep.Played,
 	}
 	return resp
+}
+
+// episodeMediaFile builds a stand-in library media file for a podcast episode,
+// so playback reports can carry the episode through the now-playing session.
+// Podcast episodes are not library media files: the play count and the
+// external scrobble submission are skipped for them.
+func episodeMediaFile(ctx context.Context, ep capabilities.PodcastEpisode, channelTitle string) *model.MediaFile {
+	user, _ := request.UserFrom(ctx)
+	mf := &model.MediaFile{
+		ID:          ep.ID,
+		Title:       ep.Title,
+		Album:       channelTitle,
+		Artist:      ep.Artist,
+		AlbumArtist: channelTitle,
+		Genre:       ep.Genre,
+		Year:        int(ep.Year),
+		Suffix:      ep.Suffix,
+		Duration:    float32(ep.Duration),
+	}
+	if mf.Artist == "" {
+		mf.Artist = channelTitle
+	}
+	if len(user.Libraries) > 0 {
+		mf.LibraryID = user.Libraries[0].ID
+	}
+	return mf
 }
 
 // childFromPodcastEpisode builds a Subsonic Child from a podcast episode, used both

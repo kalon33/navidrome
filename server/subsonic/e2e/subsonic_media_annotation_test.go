@@ -246,14 +246,15 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 			Expect(np.NowPlaying.Entry).To(BeEmpty())
 		})
 
-		It("accepts mediaType=podcast without error", func() {
+		It("returns data not found for mediaType=podcast when no podcast provider is configured", func() {
 			resp := doReq("reportPlayback",
 				"mediaId", songID,
 				"mediaType", "podcast",
 				"positionMs", "0",
 				"state", "starting",
 			)
-			Expect(resp.Status).To(Equal(responses.StatusOK))
+			Expect(resp.Status).To(Equal(responses.StatusFailed))
+			Expect(resp.Error.Code).To(Equal(responses.ErrorDataNotFound))
 		})
 
 		It("accepts optional playbackRate and ignoreScrobble", func() {

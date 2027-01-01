@@ -20,10 +20,11 @@ import (
 // fakeStreamPodcastEngine is a minimal test double for podcastsvc.Engine that
 // only implements the pieces the stream handler needs (HasProvider, GetEpisode).
 type fakeStreamPodcastEngine struct {
-	hasProvider bool
-	episode     *capabilities.PodcastEpisode
-	getErr      error
-	lastID      string
+	hasProvider   bool
+	episode       *capabilities.PodcastEpisode
+	getErr        error
+	lastID        string
+	progressCalls []episodeProgressCall
 }
 
 func (f *fakeStreamPodcastEngine) HasProvider() bool { return f.hasProvider }
@@ -56,6 +57,15 @@ func (f *fakeStreamPodcastEngine) DownloadEpisode(context.Context, string) (*cap
 }
 func (f *fakeStreamPodcastEngine) DeleteChannel(context.Context, string) error { return nil }
 func (f *fakeStreamPodcastEngine) DeleteEpisode(context.Context, string) error { return nil }
+
+func (f *fakeStreamPodcastEngine) SetEpisodeProgress(_ context.Context, id string, positionMs int64, played bool) error {
+	f.progressCalls = append(f.progressCalls, episodeProgressCall{
+		episodeID:  id,
+		positionMs: positionMs,
+		played:     played,
+	})
+	return nil
+}
 
 func newStreamRequest(method, endpoint string, params ...string) *http.Request {
 	v := url.Values{}

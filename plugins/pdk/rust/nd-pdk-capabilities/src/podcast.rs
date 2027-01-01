@@ -18,24 +18,164 @@ fn is_zero_u64(value: &u64) -> bool { *value == 0 }
 fn is_zero_f32(value: &f32) -> bool { *value == 0.0 }
 #[allow(dead_code)]
 fn is_zero_f64(value: &f64) -> bool { *value == 0.0 }
-
-
 /// PodcastStatus is the status of a podcast channel or episode.
 /// One of: "new", "downloading", "completed", "error", "deleted", "skipped".
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum PodcastStatus {
-    New,
-    Downloading,
-    Completed,
-    #[default]
-    Error,
-    Deleted,
-    Skipped,
+pub type PodcastStatus = &'static str;
+pub const PODCAST_STATUS_NEW: PodcastStatus = "new";
+pub const PODCAST_STATUS_DOWNLOADING: PodcastStatus = "downloading";
+pub const PODCAST_STATUS_COMPLETED: PodcastStatus = "completed";
+pub const PODCAST_STATUS_ERROR: PodcastStatus = "error";
+pub const PODCAST_STATUS_DELETED: PodcastStatus = "deleted";
+pub const PODCAST_STATUS_SKIPPED: PodcastStatus = "skipped";
+/// CreatePodcastChannelRequest is the request for CreateChannel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePodcastChannelRequest {
+    /// URL is the feed URL of the podcast to subscribe to.
+    #[serde(default)]
+    pub url: String,
 }
-
-
-/// PodcastChannel represents the PodcastChannel data structure.
+/// CreatePodcastChannelResponse is the response for CreateChannel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePodcastChannelResponse {
+    /// Channel is the newly created podcast channel, if the plugin created it
+    /// synchronously. May be empty when creation is deferred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<PodcastChannel>,
+}
+/// DeletePodcastChannelRequest is the request for DeleteChannel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletePodcastChannelRequest {
+    /// ID is the channel ID to delete.
+    #[serde(default)]
+    pub id: String,
+}
+/// DeletePodcastChannelResponse is the response for DeleteChannel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletePodcastChannelResponse {
+    /// Deleted is true when the channel was deleted.
+    #[serde(default)]
+    pub deleted: bool,
+}
+/// DeletePodcastEpisodeRequest is the request for DeleteEpisode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletePodcastEpisodeRequest {
+    /// ID is the episode ID to delete.
+    #[serde(default)]
+    pub id: String,
+}
+/// DeletePodcastEpisodeResponse is the response for DeleteEpisode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletePodcastEpisodeResponse {
+    /// Deleted is true when the episode was deleted.
+    #[serde(default)]
+    pub deleted: bool,
+}
+/// DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadPodcastEpisodeRequest {
+    /// ID is the podcast episode ID to download.
+    #[serde(default)]
+    pub id: String,
+}
+/// DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadPodcastEpisodeResponse {
+    /// Episode is the updated episode, with its new status, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode: Option<PodcastEpisode>,
+}
+/// GetNewestEpisodesRequest is the request for GetNewestEpisodes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetNewestEpisodesRequest {
+    /// Count is the maximum number of episodes to return.
+    #[serde(default)]
+    pub count: i32,
+    /// Username is the user the episodes are served to, when known, so
+    /// per-user progress can be filled in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
+}
+/// GetNewestEpisodesResponse is the response for GetNewestEpisodes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetNewestEpisodesResponse {
+    /// Episodes is the list of most recently published episodes.
+    #[serde(default)]
+    pub episodes: Vec<PodcastEpisode>,
+}
+/// GetPodcastChannelRequest is the request for GetChannel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPodcastChannelRequest {
+    /// ID is the channel ID.
+    #[serde(default)]
+    pub id: String,
+    /// IncludeEpisodes controls whether episodes are returned with the channel.
+    #[serde(default)]
+    pub include_episodes: bool,
+    /// Username is the user the channel is served to, when known, so
+    /// per-user progress can be filled in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
+}
+/// GetPodcastChannelResponse is the response for GetChannel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPodcastChannelResponse {
+    /// Channel is the requested podcast channel.
+    #[serde(default)]
+    pub channel: PodcastChannel,
+}
+/// GetPodcastChannelsRequest is the request for GetChannels.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPodcastChannelsRequest {
+    /// IncludeEpisodes controls whether episodes are returned with each channel.
+    #[serde(default)]
+    pub include_episodes: bool,
+    /// Username is the user the channels are served to, when known, so
+    /// per-user progress can be filled in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
+}
+/// GetPodcastChannelsResponse is the response for GetChannels.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPodcastChannelsResponse {
+    /// Channels is the list of podcast channels.
+    #[serde(default)]
+    pub channels: Vec<PodcastChannel>,
+}
+/// GetPodcastEpisodeRequest is the request for GetEpisode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPodcastEpisodeRequest {
+    /// ID is the podcast episode ID.
+    #[serde(default)]
+    pub id: String,
+    /// Username is the user the episode is served to, when known, so
+    /// per-user progress can be filled in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
+}
+/// GetPodcastEpisodeResponse is the response for GetEpisode.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPodcastEpisodeResponse {
+    /// Episode is the requested podcast episode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode: Option<PodcastEpisode>,
+}
+/// PodcastChannel represents a podcast channel (RSS feed subscription).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PodcastChannel {
@@ -46,256 +186,144 @@ pub struct PodcastChannel {
     #[serde(default)]
     pub url: String,
     /// Title is the channel title.
-    #[serde(default)]
-    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     /// Description is the channel description.
-    #[serde(default)]
-    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// CoverArt is an ID used for retrieving cover art.
-    #[serde(default)]
-    pub cover_art: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cover_art: String,
     /// OriginalImageUrl is the URL of the original channel image.
-    #[serde(default)]
-    pub original_image_url: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub original_image_url: String,
     /// Status is the channel status.
     #[serde(default)]
-    pub status: PodcastStatus,
-    /// ErrorMessage is an error message, if status is \"error\".
-    #[serde(default)]
-    pub error_message: Option<String>,
+    pub status: serde_json::Value,
+    /// ErrorMessage is an error message, if status is "error".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error_message: String,
     /// Episodes are the podcast episodes for this channel.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<PodcastEpisode>,
 }
-
-/// PodcastEpisode represents the PodcastEpisode data structure.
+/// PodcastEpisode represents a podcast episode.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PodcastEpisode {
     /// ID is the episode ID.
     #[serde(default)]
     pub id: String,
-    /// StreamID is the ID used for streaming the episode.
-    #[serde(default)]
-    pub stream_id: Option<String>,
+    /// StreamID is the ID used for streaming the episode. When the episode is
+    /// downloaded, this may be a library media file ID; otherwise it may be the
+    /// episode ID itself or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stream_id: String,
     /// ChannelID is the ID of the podcast channel this episode belongs to.
     #[serde(default)]
     pub channel_id: String,
     /// Title is the episode title.
-    #[serde(default)]
-    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     /// Description is the episode description.
-    #[serde(default)]
-    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// PublishDate is the publication date as an ISO 8601 string.
-    #[serde(default)]
-    pub publish_date: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub publish_date: String,
     /// Artist is the episode's own artist/author (e.g. the RSS itunes:author or
     /// id3 artist tag), when the feed provides one. When empty, Navidrome falls
     /// back to the channel's title (the feed name).
-    #[serde(default)]
-    pub artist: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub artist: String,
     /// Status is the episode status.
     #[serde(default)]
-    pub status: PodcastStatus,
-    /// ErrorMessage is an error message, if status is \"error\".
-    #[serde(default)]
-    pub error_message: Option<String>,
+    pub status: serde_json::Value,
+    /// ErrorMessage is an error message, if status is "error".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error_message: String,
     /// StreamURL is the URL to stream the episode from (when not downloaded).
-    #[serde(default)]
-    pub stream_url: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stream_url: String,
     /// CoverArt is an ID used for retrieving cover art.
-    #[serde(default)]
-    pub cover_art: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cover_art: String,
     /// Year is the publication year.
-    #[serde(default)]
-    pub year: Option<i32>,
-    /// Genre is the genre (commonly \"Podcast\").
-    #[serde(default)]
-    pub genre: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub year: i32,
+    /// Genre is the genre (commonly "Podcast").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genre: String,
     /// Duration is the episode duration in seconds.
-    #[serde(default)]
-    pub duration: Option<i32>,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub duration: i32,
     /// BitRate is the episode bit rate in kbps.
-    #[serde(default)]
-    pub bit_rate: Option<i32>,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub bit_rate: i32,
     /// Size is the episode size in bytes.
-    #[serde(default)]
-    pub size: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub size: i64,
     /// ContentType is the MIME content type of the episode.
-    #[serde(default)]
-    pub content_type: Option<String>,
-    /// Suffix is the file suffix (e.g. \"mp3\").
-    #[serde(default)]
-    pub suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content_type: String,
+    /// Suffix is the file suffix (e.g. "mp3").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub suffix: String,
     /// Path is the relative path of the downloaded file, if available.
-    #[serde(default)]
-    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// PositionMs is the user's playback position in milliseconds, as
+    /// reported through reportPlayback. Plugins serving multiple users keep
+    /// this per account.
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub position_ms: i64,
+    /// Played is true when the user finished listening to the episode.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub played: bool,
 }
-
-/// GetPodcastChannelsRequest represents the GetPodcastChannelsRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetPodcastChannelsRequest {
-    /// IncludeEpisodes controls whether episodes are returned with each channel.
-    #[serde(default)]
-    pub include_episodes: bool,
-}
-
-/// GetPodcastChannelsResponse represents the GetPodcastChannelsResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetPodcastChannelsResponse {
-    /// Channels is the list of podcast channels.
-    #[serde(default)]
-    pub channels: Vec<PodcastChannel>,
-}
-
-/// GetPodcastChannelRequest represents the GetPodcastChannelRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetPodcastChannelRequest {
-    /// ID is the channel ID.
-    #[serde(default)]
-    pub id: String,
-    /// IncludeEpisodes controls whether episodes are returned with the channel.
-    #[serde(default)]
-    pub include_episodes: bool,
-}
-
-/// GetPodcastChannelResponse represents the GetPodcastChannelResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetPodcastChannelResponse {
-    /// Channel is the requested podcast channel.
-    #[serde(default)]
-    pub channel: PodcastChannel,
-}
-
-/// GetNewestEpisodesRequest represents the GetNewestEpisodesRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetNewestEpisodesRequest {
-    /// Count is the maximum number of episodes to return.
-    #[serde(default)]
-    pub count: i32,
-}
-
-/// GetNewestEpisodesResponse represents the GetNewestEpisodesResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetNewestEpisodesResponse {
-    /// Episodes is the list of most recently published episodes.
-    #[serde(default)]
-    pub episodes: Vec<PodcastEpisode>,
-}
-
-/// GetPodcastEpisodeRequest represents the GetPodcastEpisodeRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetPodcastEpisodeRequest {
-    /// ID is the podcast episode ID.
-    #[serde(default)]
-    pub id: String,
-}
-
-/// GetPodcastEpisodeResponse represents the GetPodcastEpisodeResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetPodcastEpisodeResponse {
-    /// Episode is the requested podcast episode.
-    #[serde(default)]
-    pub episode: Option<PodcastEpisode>,
-}
-
-/// CreatePodcastChannelRequest represents the CreatePodcastChannelRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreatePodcastChannelRequest {
-    /// URL is the feed URL of the podcast to subscribe to.
-    #[serde(default)]
-    pub url: String,
-}
-
-/// CreatePodcastChannelResponse represents the CreatePodcastChannelResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreatePodcastChannelResponse {
-    /// Channel is the newly created podcast channel, if created synchronously.
-    #[serde(default)]
-    pub channel: Option<PodcastChannel>,
-}
-
-/// RefreshPodcastsRequest represents the RefreshPodcastsRequest data structure.
+/// RefreshPodcastsRequest is the request for RefreshChannels.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshPodcastsRequest {
-    /// ChannelIDs is the list of channel IDs to refresh. When empty, all channels are refreshed.
-    #[serde(default)]
-    pub channel_ids: Vec<String>,
+    /// ChannelIDs is the list of channel IDs to refresh. When empty, the plugin
+    /// should refresh all channels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channel_i_ds: Vec<String>,
 }
-
-/// RefreshPodcastsResponse represents the RefreshPodcastsResponse data structure.
+/// RefreshPodcastsResponse is the response for RefreshChannels.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshPodcastsResponse {
     /// Refreshed is the list of channel IDs that were refreshed.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refreshed: Vec<String>,
 }
-
-/// DownloadPodcastEpisodeRequest represents the DownloadPodcastEpisodeRequest data structure.
+/// SetEpisodeProgressRequest is the request for SetEpisodeProgress.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DownloadPodcastEpisodeRequest {
-    /// ID is the podcast episode ID to download.
+pub struct SetEpisodeProgressRequest {
+    /// EpisodeID is the episode ID the progress belongs to.
     #[serde(default)]
-    pub id: String,
+    pub episode_id: String,
+    /// Username is the user the progress belongs to, so the listen state can
+    /// be kept per account.
+    #[serde(default)]
+    pub username: String,
+    /// PositionMs is the playback position in milliseconds. 0 means the
+    /// episode was not started, or was finished.
+    #[serde(default)]
+    pub position_ms: i64,
+    /// Played is true when the user finished the episode.
+    #[serde(default)]
+    pub played: bool,
 }
-
-/// DownloadPodcastEpisodeResponse represents the DownloadPodcastEpisodeResponse data structure.
+/// SetEpisodeProgressResponse is the response for SetEpisodeProgress.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DownloadPodcastEpisodeResponse {
-    /// Episode is the updated episode, with its new status, if available.
-    #[serde(default)]
+pub struct SetEpisodeProgressResponse {
+    /// Episode is the updated episode, when the plugin returns it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub episode: Option<PodcastEpisode>,
-}
-
-/// DeletePodcastChannelRequest represents the DeletePodcastChannelRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeletePodcastChannelRequest {
-    /// ID is the channel ID to delete.
-    #[serde(default)]
-    pub id: String,
-}
-
-/// DeletePodcastChannelResponse represents the DeletePodcastChannelResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeletePodcastChannelResponse {
-    /// Deleted is true when the channel was deleted.
-    #[serde(default)]
-    pub deleted: bool,
-}
-
-/// DeletePodcastEpisodeRequest represents the DeletePodcastEpisodeRequest data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeletePodcastEpisodeRequest {
-    /// ID is the episode ID to delete.
-    #[serde(default)]
-    pub id: String,
-}
-
-/// DeletePodcastEpisodeResponse represents the DeletePodcastEpisodeResponse data structure.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeletePodcastEpisodeResponse {
-    /// Deleted is true when the episode was deleted.
-    #[serde(default)]
-    pub deleted: bool,
 }
 
 /// Error represents an error from a capability method.
@@ -318,25 +346,88 @@ impl Error {
     }
 }
 
-
-/// GetChannelsProvider provides the GetChannels function.
-pub trait GetChannelsProvider {
+/// ChannelsProvider provides the GetChannels function.
+pub trait ChannelsProvider {
     fn get_channels(&self, req: GetPodcastChannelsRequest) -> Result<GetPodcastChannelsResponse, Error>;
 }
 
-/// GetChannelProvider provides the GetChannel function.
-pub trait GetChannelProvider {
+/// Register the get_channels export.
+/// This macro generates the WASM export function for this method.
+#[macro_export]
+macro_rules! register_podcast_channels {
+    ($plugin_type:ty) => {
+        #[extism_pdk::plugin_fn]
+        pub fn nd_podcast_get_channels(
+            req: extism_pdk::Json<$crate::podcast::GetPodcastChannelsRequest>
+        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetPodcastChannelsResponse>> {
+            let plugin = <$plugin_type>::default();
+            let result = $crate::podcast::ChannelsProvider::get_channels(&plugin, req.into_inner())?;
+            Ok(extism_pdk::Json(result))
+        }
+    };
+}
+
+/// ChannelProvider provides the GetChannel function.
+pub trait ChannelProvider {
     fn get_channel(&self, req: GetPodcastChannelRequest) -> Result<GetPodcastChannelResponse, Error>;
 }
 
-/// GetNewestEpisodesProvider provides the GetNewestEpisodes function.
-pub trait GetNewestEpisodesProvider {
+/// Register the get_channel export.
+/// This macro generates the WASM export function for this method.
+#[macro_export]
+macro_rules! register_podcast_channel {
+    ($plugin_type:ty) => {
+        #[extism_pdk::plugin_fn]
+        pub fn nd_podcast_get_channel(
+            req: extism_pdk::Json<$crate::podcast::GetPodcastChannelRequest>
+        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetPodcastChannelResponse>> {
+            let plugin = <$plugin_type>::default();
+            let result = $crate::podcast::ChannelProvider::get_channel(&plugin, req.into_inner())?;
+            Ok(extism_pdk::Json(result))
+        }
+    };
+}
+
+/// NewestEpisodesProvider provides the GetNewestEpisodes function.
+pub trait NewestEpisodesProvider {
     fn get_newest_episodes(&self, req: GetNewestEpisodesRequest) -> Result<GetNewestEpisodesResponse, Error>;
 }
 
-/// GetEpisodeProvider provides the GetEpisode function.
-pub trait GetEpisodeProvider {
+/// Register the get_newest_episodes export.
+/// This macro generates the WASM export function for this method.
+#[macro_export]
+macro_rules! register_podcast_newest_episodes {
+    ($plugin_type:ty) => {
+        #[extism_pdk::plugin_fn]
+        pub fn nd_podcast_get_newest_episodes(
+            req: extism_pdk::Json<$crate::podcast::GetNewestEpisodesRequest>
+        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetNewestEpisodesResponse>> {
+            let plugin = <$plugin_type>::default();
+            let result = $crate::podcast::NewestEpisodesProvider::get_newest_episodes(&plugin, req.into_inner())?;
+            Ok(extism_pdk::Json(result))
+        }
+    };
+}
+
+/// EpisodeProvider provides the GetEpisode function.
+pub trait EpisodeProvider {
     fn get_episode(&self, req: GetPodcastEpisodeRequest) -> Result<GetPodcastEpisodeResponse, Error>;
+}
+
+/// Register the get_episode export.
+/// This macro generates the WASM export function for this method.
+#[macro_export]
+macro_rules! register_podcast_episode {
+    ($plugin_type:ty) => {
+        #[extism_pdk::plugin_fn]
+        pub fn nd_podcast_get_episode(
+            req: extism_pdk::Json<$crate::podcast::GetPodcastEpisodeRequest>
+        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetPodcastEpisodeResponse>> {
+            let plugin = <$plugin_type>::default();
+            let result = $crate::podcast::EpisodeProvider::get_episode(&plugin, req.into_inner())?;
+            Ok(extism_pdk::Json(result))
+        }
+    };
 }
 
 /// CreateChannelProvider provides the CreateChannel function.
@@ -344,91 +435,7 @@ pub trait CreateChannelProvider {
     fn create_channel(&self, req: CreatePodcastChannelRequest) -> Result<CreatePodcastChannelResponse, Error>;
 }
 
-/// RefreshChannelsProvider provides the RefreshChannels function.
-pub trait RefreshChannelsProvider {
-    fn refresh_channels(&self, req: RefreshPodcastsRequest) -> Result<RefreshPodcastsResponse, Error>;
-}
-
-/// DownloadEpisodeProvider provides the DownloadEpisode function.
-pub trait DownloadEpisodeProvider {
-    fn download_episode(&self, req: DownloadPodcastEpisodeRequest) -> Result<DownloadPodcastEpisodeResponse, Error>;
-}
-
-/// DeleteChannelProvider provides the DeleteChannel function.
-pub trait DeleteChannelProvider {
-    fn delete_channel(&self, req: DeletePodcastChannelRequest) -> Result<DeletePodcastChannelResponse, Error>;
-}
-
-/// DeleteEpisodeProvider provides the DeleteEpisode function.
-pub trait DeleteEpisodeProvider {
-    fn delete_episode(&self, req: DeletePodcastEpisodeRequest) -> Result<DeletePodcastEpisodeResponse, Error>;
-}
-
-/// Register the nd_podcast_get_channels export.
-/// This macro generates the WASM export function for this method.
-#[macro_export]
-macro_rules! register_podcast_get_channels {
-    ($plugin_type:ty) => {
-        #[extism_pdk::plugin_fn]
-        pub fn nd_podcast_get_channels(
-            req: extism_pdk::Json<$crate::podcast::GetPodcastChannelsRequest>
-        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetPodcastChannelsResponse>> {
-            let plugin = <$plugin_type>::default();
-            let result = $crate::podcast::GetChannelsProvider::get_channels(&plugin, req.into_inner())?;
-            Ok(extism_pdk::Json(result))
-        }
-    };
-}
-
-/// Register the nd_podcast_get_channel export.
-/// This macro generates the WASM export function for this method.
-#[macro_export]
-macro_rules! register_podcast_get_channel {
-    ($plugin_type:ty) => {
-        #[extism_pdk::plugin_fn]
-        pub fn nd_podcast_get_channel(
-            req: extism_pdk::Json<$crate::podcast::GetPodcastChannelRequest>
-        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetPodcastChannelResponse>> {
-            let plugin = <$plugin_type>::default();
-            let result = $crate::podcast::GetChannelProvider::get_channel(&plugin, req.into_inner())?;
-            Ok(extism_pdk::Json(result))
-        }
-    };
-}
-
-/// Register the nd_podcast_get_newest_episodes export.
-/// This macro generates the WASM export function for this method.
-#[macro_export]
-macro_rules! register_podcast_get_newest_episodes {
-    ($plugin_type:ty) => {
-        #[extism_pdk::plugin_fn]
-        pub fn nd_podcast_get_newest_episodes(
-            req: extism_pdk::Json<$crate::podcast::GetNewestEpisodesRequest>
-        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetNewestEpisodesResponse>> {
-            let plugin = <$plugin_type>::default();
-            let result = $crate::podcast::GetNewestEpisodesProvider::get_newest_episodes(&plugin, req.into_inner())?;
-            Ok(extism_pdk::Json(result))
-        }
-    };
-}
-
-/// Register the nd_podcast_get_episode export.
-/// This macro generates the WASM export function for this method.
-#[macro_export]
-macro_rules! register_podcast_get_episode {
-    ($plugin_type:ty) => {
-        #[extism_pdk::plugin_fn]
-        pub fn nd_podcast_get_episode(
-            req: extism_pdk::Json<$crate::podcast::GetPodcastEpisodeRequest>
-        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::GetPodcastEpisodeResponse>> {
-            let plugin = <$plugin_type>::default();
-            let result = $crate::podcast::GetEpisodeProvider::get_episode(&plugin, req.into_inner())?;
-            Ok(extism_pdk::Json(result))
-        }
-    };
-}
-
-/// Register the nd_podcast_create_channel export.
+/// Register the create_channel export.
 /// This macro generates the WASM export function for this method.
 #[macro_export]
 macro_rules! register_podcast_create_channel {
@@ -444,7 +451,12 @@ macro_rules! register_podcast_create_channel {
     };
 }
 
-/// Register the nd_podcast_refresh_channels export.
+/// RefreshChannelsProvider provides the RefreshChannels function.
+pub trait RefreshChannelsProvider {
+    fn refresh_channels(&self, req: RefreshPodcastsRequest) -> Result<RefreshPodcastsResponse, Error>;
+}
+
+/// Register the refresh_channels export.
 /// This macro generates the WASM export function for this method.
 #[macro_export]
 macro_rules! register_podcast_refresh_channels {
@@ -460,7 +472,12 @@ macro_rules! register_podcast_refresh_channels {
     };
 }
 
-/// Register the nd_podcast_download_episode export.
+/// DownloadEpisodeProvider provides the DownloadEpisode function.
+pub trait DownloadEpisodeProvider {
+    fn download_episode(&self, req: DownloadPodcastEpisodeRequest) -> Result<DownloadPodcastEpisodeResponse, Error>;
+}
+
+/// Register the download_episode export.
 /// This macro generates the WASM export function for this method.
 #[macro_export]
 macro_rules! register_podcast_download_episode {
@@ -476,7 +493,12 @@ macro_rules! register_podcast_download_episode {
     };
 }
 
-/// Register the nd_podcast_delete_channel export.
+/// DeleteChannelProvider provides the DeleteChannel function.
+pub trait DeleteChannelProvider {
+    fn delete_channel(&self, req: DeletePodcastChannelRequest) -> Result<DeletePodcastChannelResponse, Error>;
+}
+
+/// Register the delete_channel export.
 /// This macro generates the WASM export function for this method.
 #[macro_export]
 macro_rules! register_podcast_delete_channel {
@@ -492,7 +514,12 @@ macro_rules! register_podcast_delete_channel {
     };
 }
 
-/// Register the nd_podcast_delete_episode export.
+/// DeleteEpisodeProvider provides the DeleteEpisode function.
+pub trait DeleteEpisodeProvider {
+    fn delete_episode(&self, req: DeletePodcastEpisodeRequest) -> Result<DeletePodcastEpisodeResponse, Error>;
+}
+
+/// Register the delete_episode export.
 /// This macro generates the WASM export function for this method.
 #[macro_export]
 macro_rules! register_podcast_delete_episode {
@@ -503,6 +530,27 @@ macro_rules! register_podcast_delete_episode {
         ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::DeletePodcastEpisodeResponse>> {
             let plugin = <$plugin_type>::default();
             let result = $crate::podcast::DeleteEpisodeProvider::delete_episode(&plugin, req.into_inner())?;
+            Ok(extism_pdk::Json(result))
+        }
+    };
+}
+
+/// SetEpisodeProgressProvider provides the SetEpisodeProgress function.
+pub trait SetEpisodeProgressProvider {
+    fn set_episode_progress(&self, req: SetEpisodeProgressRequest) -> Result<SetEpisodeProgressResponse, Error>;
+}
+
+/// Register the set_episode_progress export.
+/// This macro generates the WASM export function for this method.
+#[macro_export]
+macro_rules! register_podcast_set_episode_progress {
+    ($plugin_type:ty) => {
+        #[extism_pdk::plugin_fn]
+        pub fn nd_podcast_set_episode_progress(
+            req: extism_pdk::Json<$crate::podcast::SetEpisodeProgressRequest>
+        ) -> extism_pdk::FnResult<extism_pdk::Json<$crate::podcast::SetEpisodeProgressResponse>> {
+            let plugin = <$plugin_type>::default();
+            let result = $crate::podcast::SetEpisodeProgressProvider::set_episode_progress(&plugin, req.into_inner())?;
             Ok(extism_pdk::Json(result))
         }
     };

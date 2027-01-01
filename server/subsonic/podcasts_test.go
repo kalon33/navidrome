@@ -28,6 +28,13 @@ type fakePodcastEngine struct {
 	deleteErr         error
 	lastChannelID     string
 	lastEpisodeID     string
+	progressCalls     []episodeProgressCall
+}
+
+type episodeProgressCall struct {
+	episodeID  string
+	positionMs int64
+	played     bool
 }
 
 func (f *fakePodcastEngine) HasProvider() bool { return f.hasProvider }
@@ -64,6 +71,15 @@ func (f *fakePodcastEngine) DeleteChannel(_ context.Context, id string) error {
 func (f *fakePodcastEngine) DeleteEpisode(_ context.Context, id string) error {
 	f.lastEpisodeID = id
 	return f.deleteErr
+}
+
+func (f *fakePodcastEngine) SetEpisodeProgress(_ context.Context, id string, positionMs int64, played bool) error {
+	f.progressCalls = append(f.progressCalls, episodeProgressCall{
+		episodeID:  id,
+		positionMs: positionMs,
+		played:     played,
+	})
+	return nil
 }
 
 func newPodcastRequest(endpoint string, params ...string) *http.Request {

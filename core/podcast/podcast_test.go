@@ -38,6 +38,13 @@ type mockProvider struct {
 	deleteErr      error
 	lastChannelID  string
 	lastEpisodeID  string
+	progressCalls  []episodeProgressCall
+}
+
+type episodeProgressCall struct {
+	episodeID  string
+	positionMs int64
+	played     bool
 }
 
 func (m *mockProvider) GetChannels(_ context.Context, _ bool) ([]capabilities.PodcastChannel, error) {
@@ -71,6 +78,15 @@ func (m *mockProvider) DeleteChannel(_ context.Context, id string) error {
 func (m *mockProvider) DeleteEpisode(_ context.Context, id string) error {
 	m.lastEpisodeID = id
 	return m.deleteErr
+}
+
+func (m *mockProvider) SetEpisodeProgress(_ context.Context, id string, positionMs int64, played bool) error {
+	m.progressCalls = append(m.progressCalls, episodeProgressCall{
+		episodeID:  id,
+		positionMs: positionMs,
+		played:     played,
+	})
+	return nil
 }
 
 var _ = Describe("Podcast", func() {

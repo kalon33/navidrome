@@ -2,7 +2,7 @@
 //
 // This file contains export wrappers for the Podcast capability.
 // It is intended for use in Navidrome plugins built with TinyGo.
-
+//
 //go:build wasip1
 
 package podcast
@@ -24,55 +24,8 @@ const (
 	PodcastStatusSkipped     PodcastStatus = "skipped"
 )
 
-// GetPodcastChannelsRequest is the request for GetChannels.
-type GetPodcastChannelsRequest struct {
-	// IncludeEpisodes controls whether episodes are returned with each channel.
-	IncludeEpisodes bool `json:"includeEpisodes"`
-}
-
-// GetPodcastChannelsResponse is the response for GetChannels.
-type GetPodcastChannelsResponse struct {
-	// Channels is the list of podcast channels.
-	Channels []PodcastChannel `json:"channels"`
-}
-
-// GetPodcastChannelRequest is the request for GetChannel.
-type GetPodcastChannelRequest struct {
-	// ID is the channel ID.
-	ID string `json:"id"`
-	// IncludeEpisodes controls whether episodes are returned with the channel.
-	IncludeEpisodes bool `json:"includeEpisodes"`
-}
-
-// GetPodcastChannelResponse is the response for GetChannel.
-type GetPodcastChannelResponse struct {
-	// Channel is the requested podcast channel.
-	Channel PodcastChannel `json:"channel"`
-}
-
-// GetNewestEpisodesRequest is the request for GetNewestEpisodes.
-type GetNewestEpisodesRequest struct {
-	// Count is the maximum number of episodes to return.
-	Count int32 `json:"count"`
-}
-
-// GetNewestEpisodesResponse is the response for GetNewestEpisodes.
-type GetNewestEpisodesResponse struct {
-	// Episodes is the list of most recently published episodes.
-	Episodes []PodcastEpisode `json:"episodes"`
-}
-
-// GetPodcastEpisodeRequest is the request for GetEpisode.
-type GetPodcastEpisodeRequest struct {
-	// ID is the podcast episode ID.
-	ID string `json:"id"`
-}
-
-// GetPodcastEpisodeResponse is the response for GetEpisode.
-type GetPodcastEpisodeResponse struct {
-	// Episode is the requested podcast episode.
-	Episode *PodcastEpisode `json:"episode,omitempty"`
-}
+// Error implements the error interface for PodcastStatus.
+func (e PodcastStatus) Error() string { return string(e) }
 
 // CreatePodcastChannelRequest is the request for CreateChannel.
 type CreatePodcastChannelRequest struct {
@@ -85,31 +38,6 @@ type CreatePodcastChannelResponse struct {
 	// Channel is the newly created podcast channel, if the plugin created it
 	// synchronously. May be empty when creation is deferred.
 	Channel *PodcastChannel `json:"channel,omitempty"`
-}
-
-// RefreshPodcastsRequest is the request for RefreshChannels.
-type RefreshPodcastsRequest struct {
-	// ChannelIDs is the list of channel IDs to refresh. When empty, the plugin
-	// should refresh all channels.
-	ChannelIDs []string `json:"channelIds,omitempty"`
-}
-
-// RefreshPodcastsResponse is the response for RefreshChannels.
-type RefreshPodcastsResponse struct {
-	// Refreshed is the list of channel IDs that were refreshed.
-	Refreshed []string `json:"refreshed,omitempty"`
-}
-
-// DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
-type DownloadPodcastEpisodeRequest struct {
-	// ID is the podcast episode ID to download.
-	ID string `json:"id"`
-}
-
-// DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
-type DownloadPodcastEpisodeResponse struct {
-	// Episode is the updated episode, with its new status, if available.
-	Episode *PodcastEpisode `json:"episode,omitempty"`
 }
 
 // DeletePodcastChannelRequest is the request for DeleteChannel.
@@ -134,6 +62,80 @@ type DeletePodcastEpisodeRequest struct {
 type DeletePodcastEpisodeResponse struct {
 	// Deleted is true when the episode was deleted.
 	Deleted bool `json:"deleted"`
+}
+
+// DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
+type DownloadPodcastEpisodeRequest struct {
+	// ID is the podcast episode ID to download.
+	ID string `json:"id"`
+}
+
+// DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
+type DownloadPodcastEpisodeResponse struct {
+	// Episode is the updated episode, with its new status, if available.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
+}
+
+// GetNewestEpisodesRequest is the request for GetNewestEpisodes.
+type GetNewestEpisodesRequest struct {
+	// Count is the maximum number of episodes to return.
+	Count int32 `json:"count"`
+	// Username is the user the episodes are served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetNewestEpisodesResponse is the response for GetNewestEpisodes.
+type GetNewestEpisodesResponse struct {
+	// Episodes is the list of most recently published episodes.
+	Episodes []PodcastEpisode `json:"episodes"`
+}
+
+// GetPodcastChannelRequest is the request for GetChannel.
+type GetPodcastChannelRequest struct {
+	// ID is the channel ID.
+	ID string `json:"id"`
+	// IncludeEpisodes controls whether episodes are returned with the channel.
+	IncludeEpisodes bool `json:"includeEpisodes"`
+	// Username is the user the channel is served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetPodcastChannelResponse is the response for GetChannel.
+type GetPodcastChannelResponse struct {
+	// Channel is the requested podcast channel.
+	Channel PodcastChannel `json:"channel"`
+}
+
+// GetPodcastChannelsRequest is the request for GetChannels.
+type GetPodcastChannelsRequest struct {
+	// IncludeEpisodes controls whether episodes are returned with each channel.
+	IncludeEpisodes bool `json:"includeEpisodes"`
+	// Username is the user the channels are served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetPodcastChannelsResponse is the response for GetChannels.
+type GetPodcastChannelsResponse struct {
+	// Channels is the list of podcast channels.
+	Channels []PodcastChannel `json:"channels"`
+}
+
+// GetPodcastEpisodeRequest is the request for GetEpisode.
+type GetPodcastEpisodeRequest struct {
+	// ID is the podcast episode ID.
+	ID string `json:"id"`
+	// Username is the user the episode is served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetPodcastEpisodeResponse is the response for GetEpisode.
+type GetPodcastEpisodeResponse struct {
+	// Episode is the requested podcast episode.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
 }
 
 // PodcastChannel represents a podcast channel (RSS feed subscription).
@@ -202,6 +204,45 @@ type PodcastEpisode struct {
 	Suffix string `json:"suffix,omitempty"`
 	// Path is the relative path of the downloaded file, if available.
 	Path string `json:"path,omitempty"`
+	// PositionMs is the user's playback position in milliseconds, as
+	// reported through reportPlayback. Plugins serving multiple users keep
+	// this per account.
+	PositionMs int64 `json:"positionMs,omitempty"`
+	// Played is true when the user finished listening to the episode.
+	Played bool `json:"played,omitempty"`
+}
+
+// RefreshPodcastsRequest is the request for RefreshChannels.
+type RefreshPodcastsRequest struct {
+	// ChannelIDs is the list of channel IDs to refresh. When empty, the plugin
+	// should refresh all channels.
+	ChannelIDs []string `json:"channelIds,omitempty"`
+}
+
+// RefreshPodcastsResponse is the response for RefreshChannels.
+type RefreshPodcastsResponse struct {
+	// Refreshed is the list of channel IDs that were refreshed.
+	Refreshed []string `json:"refreshed,omitempty"`
+}
+
+// SetEpisodeProgressRequest is the request for SetEpisodeProgress.
+type SetEpisodeProgressRequest struct {
+	// EpisodeID is the episode ID the progress belongs to.
+	EpisodeID string `json:"episodeId"`
+	// Username is the user the progress belongs to, so the listen state can
+	// be kept per account.
+	Username string `json:"username"`
+	// PositionMs is the playback position in milliseconds. 0 means the
+	// episode was not started, or was finished.
+	PositionMs int64 `json:"positionMs"`
+	// Played is true when the user finished the episode.
+	Played bool `json:"played"`
+}
+
+// SetEpisodeProgressResponse is the response for SetEpisodeProgress.
+type SetEpisodeProgressResponse struct {
+	// Episode is the updated episode, when the plugin returns it.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
 }
 
 // Podcast is the marker interface for podcast plugins.
@@ -212,7 +253,7 @@ type PodcastEpisode struct {
 // downloading episodes. Navidrome maps the plugin's data to the Subsonic
 // podcast endpoints (getPodcasts, getNewestPodcasts, createPodcastChannel,
 // refreshPodcasts, downloadPodcastEpisode, deletePodcastChannel,
-// deletePodcastEpisode).
+// deletePodcastEpisode, getPodcastEpisode).
 //
 // Plugins implementing this capability can choose which methods to implement.
 // GetChannels and GetChannel are required to serve getPodcasts; the remaining
@@ -221,23 +262,23 @@ type PodcastEpisode struct {
 // implemented to the API layer.
 type Podcast interface{}
 
-// GetChannelsProvider provides the GetChannels function.
-type GetChannelsProvider interface {
+// ChannelsProvider provides the GetChannels function.
+type ChannelsProvider interface {
 	GetChannels(GetPodcastChannelsRequest) (*GetPodcastChannelsResponse, error)
 }
 
-// GetChannelProvider provides the GetChannel function.
-type GetChannelProvider interface {
+// ChannelProvider provides the GetChannel function.
+type ChannelProvider interface {
 	GetChannel(GetPodcastChannelRequest) (*GetPodcastChannelResponse, error)
 }
 
-// GetNewestEpisodesProvider provides the GetNewestEpisodes function.
-type GetNewestEpisodesProvider interface {
+// NewestEpisodesProvider provides the GetNewestEpisodes function.
+type NewestEpisodesProvider interface {
 	GetNewestEpisodes(GetNewestEpisodesRequest) (*GetNewestEpisodesResponse, error)
 }
 
-// GetEpisodeProvider provides the GetEpisode function.
-type GetEpisodeProvider interface {
+// EpisodeProvider provides the GetEpisode function.
+type EpisodeProvider interface {
 	GetEpisode(GetPodcastEpisodeRequest) (*GetPodcastEpisodeResponse, error)
 }
 
@@ -266,33 +307,37 @@ type DeleteEpisodeProvider interface {
 	DeleteEpisode(DeletePodcastEpisodeRequest) (*DeletePodcastEpisodeResponse, error)
 }
 
-// Internal implementation holders
+// SetEpisodeProgressProvider provides the SetEpisodeProgress function.
+type SetEpisodeProgressProvider interface {
+	SetEpisodeProgress(SetEpisodeProgressRequest) (*SetEpisodeProgressResponse, error)
+} // Internal implementation holders
 var (
-	getChannelsImpl       func(GetPodcastChannelsRequest) (*GetPodcastChannelsResponse, error)
-	getChannelImpl        func(GetPodcastChannelRequest) (*GetPodcastChannelResponse, error)
-	getNewestEpisodesImpl func(GetNewestEpisodesRequest) (*GetNewestEpisodesResponse, error)
-	getEpisodeImpl        func(GetPodcastEpisodeRequest) (*GetPodcastEpisodeResponse, error)
-	createChannelImpl     func(CreatePodcastChannelRequest) (*CreatePodcastChannelResponse, error)
-	refreshChannelsImpl   func(RefreshPodcastsRequest) (*RefreshPodcastsResponse, error)
-	downloadEpisodeImpl   func(DownloadPodcastEpisodeRequest) (*DownloadPodcastEpisodeResponse, error)
-	deleteChannelImpl     func(DeletePodcastChannelRequest) (*DeletePodcastChannelResponse, error)
-	deleteEpisodeImpl     func(DeletePodcastEpisodeRequest) (*DeletePodcastEpisodeResponse, error)
+	channelsImpl           func(GetPodcastChannelsRequest) (*GetPodcastChannelsResponse, error)
+	channelImpl            func(GetPodcastChannelRequest) (*GetPodcastChannelResponse, error)
+	newestEpisodesImpl     func(GetNewestEpisodesRequest) (*GetNewestEpisodesResponse, error)
+	episodeImpl            func(GetPodcastEpisodeRequest) (*GetPodcastEpisodeResponse, error)
+	createChannelImpl      func(CreatePodcastChannelRequest) (*CreatePodcastChannelResponse, error)
+	refreshChannelsImpl    func(RefreshPodcastsRequest) (*RefreshPodcastsResponse, error)
+	downloadEpisodeImpl    func(DownloadPodcastEpisodeRequest) (*DownloadPodcastEpisodeResponse, error)
+	deleteChannelImpl      func(DeletePodcastChannelRequest) (*DeletePodcastChannelResponse, error)
+	deleteEpisodeImpl      func(DeletePodcastEpisodeRequest) (*DeletePodcastEpisodeResponse, error)
+	setEpisodeProgressImpl func(SetEpisodeProgressRequest) (*SetEpisodeProgressResponse, error)
 )
 
 // Register registers a podcast implementation.
 // The implementation is checked for optional provider interfaces.
 func Register(impl Podcast) {
-	if p, ok := impl.(GetChannelsProvider); ok {
-		getChannelsImpl = p.GetChannels
+	if p, ok := impl.(ChannelsProvider); ok {
+		channelsImpl = p.GetChannels
 	}
-	if p, ok := impl.(GetChannelProvider); ok {
-		getChannelImpl = p.GetChannel
+	if p, ok := impl.(ChannelProvider); ok {
+		channelImpl = p.GetChannel
 	}
-	if p, ok := impl.(GetNewestEpisodesProvider); ok {
-		getNewestEpisodesImpl = p.GetNewestEpisodes
+	if p, ok := impl.(NewestEpisodesProvider); ok {
+		newestEpisodesImpl = p.GetNewestEpisodes
 	}
-	if p, ok := impl.(GetEpisodeProvider); ok {
-		getEpisodeImpl = p.GetEpisode
+	if p, ok := impl.(EpisodeProvider); ok {
+		episodeImpl = p.GetEpisode
 	}
 	if p, ok := impl.(CreateChannelProvider); ok {
 		createChannelImpl = p.CreateChannel
@@ -309,6 +354,9 @@ func Register(impl Podcast) {
 	if p, ok := impl.(DeleteEpisodeProvider); ok {
 		deleteEpisodeImpl = p.DeleteEpisode
 	}
+	if p, ok := impl.(SetEpisodeProgressProvider); ok {
+		setEpisodeProgressImpl = p.SetEpisodeProgress
+	}
 }
 
 // NotImplementedCode is the standard return code for unimplemented functions.
@@ -317,93 +365,109 @@ const NotImplementedCode int32 = -2
 
 //go:wasmexport nd_podcast_get_channels
 func _NdPodcastGetChannels() int32 {
-	if getChannelsImpl == nil {
+	if channelsImpl == nil {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input GetPodcastChannelsRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
-	output, err := getChannelsImpl(input)
+
+	output, err := channelsImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
 //go:wasmexport nd_podcast_get_channel
 func _NdPodcastGetChannel() int32 {
-	if getChannelImpl == nil {
+	if channelImpl == nil {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input GetPodcastChannelRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
-	output, err := getChannelImpl(input)
+
+	output, err := channelImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
 //go:wasmexport nd_podcast_get_newest_episodes
 func _NdPodcastGetNewestEpisodes() int32 {
-	if getNewestEpisodesImpl == nil {
+	if newestEpisodesImpl == nil {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input GetNewestEpisodesRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
-	output, err := getNewestEpisodesImpl(input)
+
+	output, err := newestEpisodesImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
 //go:wasmexport nd_podcast_get_episode
 func _NdPodcastGetEpisode() int32 {
-	if getEpisodeImpl == nil {
+	if episodeImpl == nil {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input GetPodcastEpisodeRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
-	output, err := getEpisodeImpl(input)
+
+	output, err := episodeImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
@@ -413,20 +477,24 @@ func _NdPodcastCreateChannel() int32 {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input CreatePodcastChannelRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	output, err := createChannelImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
@@ -436,20 +504,24 @@ func _NdPodcastRefreshChannels() int32 {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input RefreshPodcastsRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	output, err := refreshChannelsImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
@@ -459,20 +531,24 @@ func _NdPodcastDownloadEpisode() int32 {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input DownloadPodcastEpisodeRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	output, err := downloadEpisodeImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
@@ -482,20 +558,24 @@ func _NdPodcastDeleteChannel() int32 {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input DeletePodcastChannelRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	output, err := deleteChannelImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	return 0
 }
 
@@ -505,19 +585,50 @@ func _NdPodcastDeleteEpisode() int32 {
 		// Return standard code - host will skip this plugin gracefully
 		return NotImplementedCode
 	}
+
 	var input DeletePodcastEpisodeRequest
 	if err := pdk.InputJSON(&input); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	output, err := deleteEpisodeImpl(input)
 	if err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
 	if err := pdk.OutputJSON(output); err != nil {
 		pdk.SetError(err)
 		return -1
 	}
+
+	return 0
+}
+
+//go:wasmexport nd_podcast_set_episode_progress
+func _NdPodcastSetEpisodeProgress() int32 {
+	if setEpisodeProgressImpl == nil {
+		// Return standard code - host will skip this plugin gracefully
+		return NotImplementedCode
+	}
+
+	var input SetEpisodeProgressRequest
+	if err := pdk.InputJSON(&input); err != nil {
+		pdk.SetError(err)
+		return -1
+	}
+
+	output, err := setEpisodeProgressImpl(input)
+	if err != nil {
+		pdk.SetError(err)
+		return -1
+	}
+
+	if err := pdk.OutputJSON(output); err != nil {
+		pdk.SetError(err)
+		return -1
+	}
+
 	return 0
 }

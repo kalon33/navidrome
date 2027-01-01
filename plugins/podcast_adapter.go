@@ -4,21 +4,32 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/core/podcast"
+	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/plugins/capabilities"
 )
+
+// usernameFrom returns the user a request is serving, when known, so plugins
+// can keep per-user progress.
+func usernameFrom(ctx context.Context) string {
+	if user, ok := request.UserFrom(ctx); ok {
+		return user.UserName
+	}
+	return ""
+}
 
 const CapabilityPodcast Capability = "Podcast"
 
 const (
-	FuncPodcastGetChannels       = "nd_podcast_get_channels"
-	FuncPodcastGetChannel        = "nd_podcast_get_channel"
-	FuncPodcastGetEpisode        = "nd_podcast_get_episode"
-	FuncPodcastGetNewestEpisodes = "nd_podcast_get_newest_episodes"
-	FuncPodcastCreateChannel     = "nd_podcast_create_channel"
-	FuncPodcastRefreshChannels   = "nd_podcast_refresh_channels"
-	FuncPodcastDownloadEpisode   = "nd_podcast_download_episode"
-	FuncPodcastDeleteChannel     = "nd_podcast_delete_channel"
-	FuncPodcastDeleteEpisode     = "nd_podcast_delete_episode"
+	FuncPodcastGetChannels        = "nd_podcast_get_channels"
+	FuncPodcastGetChannel         = "nd_podcast_get_channel"
+	FuncPodcastGetEpisode         = "nd_podcast_get_episode"
+	FuncPodcastGetNewestEpisodes  = "nd_podcast_get_newest_episodes"
+	FuncPodcastCreateChannel      = "nd_podcast_create_channel"
+	FuncPodcastRefreshChannels    = "nd_podcast_refresh_channels"
+	FuncPodcastDownloadEpisode    = "nd_podcast_download_episode"
+	FuncPodcastDeleteChannel      = "nd_podcast_delete_channel"
+	FuncPodcastDeleteEpisode      = "nd_podcast_delete_episode"
+	FuncPodcastSetEpisodeProgress = "nd_podcast_set_episode_progress"
 )
 
 func init() {
@@ -33,6 +44,7 @@ func init() {
 		FuncPodcastDownloadEpisode,
 		FuncPodcastDeleteChannel,
 		FuncPodcastDeleteEpisode,
+		FuncPodcastSetEpisodeProgress,
 	)
 }
 
@@ -47,7 +59,10 @@ type PodcastPlugin struct {
 }
 
 func (p *PodcastPlugin) GetChannels(ctx context.Context, includeEpisodes bool) ([]capabilities.PodcastChannel, error) {
-	req := capabilities.GetPodcastChannelsRequest{IncludeEpisodes: includeEpisodes}
+	req := capabilities.GetPodcastChannelsRequest{
+		IncludeEpisodes: includeEpisodes,
+		Username:        usernameFrom(ctx),
+	}
 	resp, err := callPluginFunction[capabilities.GetPodcastChannelsRequest, capabilities.GetPodcastChannelsResponse](
 		ctx, p.plugin, FuncPodcastGetChannels, req,
 	)
@@ -58,7 +73,11 @@ func (p *PodcastPlugin) GetChannels(ctx context.Context, includeEpisodes bool) (
 }
 
 func (p *PodcastPlugin) GetChannel(ctx context.Context, id string, includeEpisodes bool) (*capabilities.PodcastChannel, error) {
-	req := capabilities.GetPodcastChannelRequest{ID: id, IncludeEpisodes: includeEpisodes}
+	req := capabilities.GetPodcastChannelRequest{
+		ID:              id,
+		IncludeEpisodes: includeEpisodes,
+		Username:        usernameFrom(ctx),
+	}
 	resp, err := callPluginFunction[capabilities.GetPodcastChannelRequest, capabilities.GetPodcastChannelResponse](
 		ctx, p.plugin, FuncPodcastGetChannel, req,
 	)
@@ -69,7 +88,7 @@ func (p *PodcastPlugin) GetChannel(ctx context.Context, id string, includeEpisod
 }
 
 func (p *PodcastPlugin) GetEpisode(ctx context.Context, id string) (*capabilities.PodcastEpisode, error) {
-	req := capabilities.GetPodcastEpisodeRequest{ID: id}
+	req := capabilities.GetPodcastEpisodeRequest{ID: id, Username: usernameFrom(ctx)}
 	resp, err := callPluginFunction[capabilities.GetPodcastEpisodeRequest, capabilities.GetPodcastEpisodeResponse](
 		ctx, p.plugin, FuncPodcastGetEpisode, req,
 	)
@@ -80,7 +99,10 @@ func (p *PodcastPlugin) GetEpisode(ctx context.Context, id string) (*capabilitie
 }
 
 func (p *PodcastPlugin) GetNewestEpisodes(ctx context.Context, count int) ([]capabilities.PodcastEpisode, error) {
-	req := capabilities.GetNewestEpisodesRequest{Count: int32(count)}
+	req := capabilities.GetNewestEpisodesRequest{
+		Count:    int32(count),
+		Username: usernameFrom(ctx),
+	}
 	resp, err := callPluginFunction[capabilities.GetNewestEpisodesRequest, capabilities.GetNewestEpisodesResponse](
 		ctx, p.plugin, FuncPodcastGetNewestEpisodes, req,
 	)
@@ -135,6 +157,19 @@ func (p *PodcastPlugin) DeleteEpisode(ctx context.Context, id string) error {
 	req := capabilities.DeletePodcastEpisodeRequest{ID: id}
 	_, err := callPluginFunction[capabilities.DeletePodcastEpisodeRequest, capabilities.DeletePodcastEpisodeResponse](
 		ctx, p.plugin, FuncPodcastDeleteEpisode, req,
+	)
+	return err
+}
+
+func (p *PodcastPlugin) SetEpisodeProgress(ctx context.Context, id string, positionMs int64, played bool) error {
+	req := capabilities.SetEpisodeProgressRequest{
+		EpisodeID:  id,
+		Username:   usernameFrom(ctx),
+		PositionMs: positionMs,
+		Played:     played,
+	}
+	_, err := callPluginFunction[capabilities.SetEpisodeProgressRequest, capabilities.SetEpisodeProgressResponse](
+		ctx, p.plugin, FuncPodcastSetEpisodeProgress, req,
 	)
 	return err
 }

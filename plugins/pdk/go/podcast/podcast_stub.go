@@ -3,7 +3,7 @@
 // This file provides stub implementations for non-WASM platforms.
 // It allows Go plugins to compile and run tests outside of WASM,
 // but the actual functionality is only available in WASM builds.
-
+//
 //go:build !wasip1
 
 package podcast
@@ -21,55 +21,8 @@ const (
 	PodcastStatusSkipped     PodcastStatus = "skipped"
 )
 
-// GetPodcastChannelsRequest is the request for GetChannels.
-type GetPodcastChannelsRequest struct {
-	// IncludeEpisodes controls whether episodes are returned with each channel.
-	IncludeEpisodes bool `json:"includeEpisodes"`
-}
-
-// GetPodcastChannelsResponse is the response for GetChannels.
-type GetPodcastChannelsResponse struct {
-	// Channels is the list of podcast channels.
-	Channels []PodcastChannel `json:"channels"`
-}
-
-// GetPodcastChannelRequest is the request for GetChannel.
-type GetPodcastChannelRequest struct {
-	// ID is the channel ID.
-	ID string `json:"id"`
-	// IncludeEpisodes controls whether episodes are returned with the channel.
-	IncludeEpisodes bool `json:"includeEpisodes"`
-}
-
-// GetPodcastChannelResponse is the response for GetChannel.
-type GetPodcastChannelResponse struct {
-	// Channel is the requested podcast channel.
-	Channel PodcastChannel `json:"channel"`
-}
-
-// GetNewestEpisodesRequest is the request for GetNewestEpisodes.
-type GetNewestEpisodesRequest struct {
-	// Count is the maximum number of episodes to return.
-	Count int32 `json:"count"`
-}
-
-// GetNewestEpisodesResponse is the response for GetNewestEpisodes.
-type GetNewestEpisodesResponse struct {
-	// Episodes is the list of most recently published episodes.
-	Episodes []PodcastEpisode `json:"episodes"`
-}
-
-// GetPodcastEpisodeRequest is the request for GetEpisode.
-type GetPodcastEpisodeRequest struct {
-	// ID is the podcast episode ID.
-	ID string `json:"id"`
-}
-
-// GetPodcastEpisodeResponse is the response for GetEpisode.
-type GetPodcastEpisodeResponse struct {
-	// Episode is the requested podcast episode.
-	Episode *PodcastEpisode `json:"episode,omitempty"`
-}
+// Error implements the error interface for PodcastStatus.
+func (e PodcastStatus) Error() string { return string(e) }
 
 // CreatePodcastChannelRequest is the request for CreateChannel.
 type CreatePodcastChannelRequest struct {
@@ -82,31 +35,6 @@ type CreatePodcastChannelResponse struct {
 	// Channel is the newly created podcast channel, if the plugin created it
 	// synchronously. May be empty when creation is deferred.
 	Channel *PodcastChannel `json:"channel,omitempty"`
-}
-
-// RefreshPodcastsRequest is the request for RefreshChannels.
-type RefreshPodcastsRequest struct {
-	// ChannelIDs is the list of channel IDs to refresh. When empty, the plugin
-	// should refresh all channels.
-	ChannelIDs []string `json:"channelIds,omitempty"`
-}
-
-// RefreshPodcastsResponse is the response for RefreshChannels.
-type RefreshPodcastsResponse struct {
-	// Refreshed is the list of channel IDs that were refreshed.
-	Refreshed []string `json:"refreshed,omitempty"`
-}
-
-// DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
-type DownloadPodcastEpisodeRequest struct {
-	// ID is the podcast episode ID to download.
-	ID string `json:"id"`
-}
-
-// DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
-type DownloadPodcastEpisodeResponse struct {
-	// Episode is the updated episode, with its new status, if available.
-	Episode *PodcastEpisode `json:"episode,omitempty"`
 }
 
 // DeletePodcastChannelRequest is the request for DeleteChannel.
@@ -131,6 +59,80 @@ type DeletePodcastEpisodeRequest struct {
 type DeletePodcastEpisodeResponse struct {
 	// Deleted is true when the episode was deleted.
 	Deleted bool `json:"deleted"`
+}
+
+// DownloadPodcastEpisodeRequest is the request for DownloadEpisode.
+type DownloadPodcastEpisodeRequest struct {
+	// ID is the podcast episode ID to download.
+	ID string `json:"id"`
+}
+
+// DownloadPodcastEpisodeResponse is the response for DownloadEpisode.
+type DownloadPodcastEpisodeResponse struct {
+	// Episode is the updated episode, with its new status, if available.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
+}
+
+// GetNewestEpisodesRequest is the request for GetNewestEpisodes.
+type GetNewestEpisodesRequest struct {
+	// Count is the maximum number of episodes to return.
+	Count int32 `json:"count"`
+	// Username is the user the episodes are served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetNewestEpisodesResponse is the response for GetNewestEpisodes.
+type GetNewestEpisodesResponse struct {
+	// Episodes is the list of most recently published episodes.
+	Episodes []PodcastEpisode `json:"episodes"`
+}
+
+// GetPodcastChannelRequest is the request for GetChannel.
+type GetPodcastChannelRequest struct {
+	// ID is the channel ID.
+	ID string `json:"id"`
+	// IncludeEpisodes controls whether episodes are returned with the channel.
+	IncludeEpisodes bool `json:"includeEpisodes"`
+	// Username is the user the channel is served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetPodcastChannelResponse is the response for GetChannel.
+type GetPodcastChannelResponse struct {
+	// Channel is the requested podcast channel.
+	Channel PodcastChannel `json:"channel"`
+}
+
+// GetPodcastChannelsRequest is the request for GetChannels.
+type GetPodcastChannelsRequest struct {
+	// IncludeEpisodes controls whether episodes are returned with each channel.
+	IncludeEpisodes bool `json:"includeEpisodes"`
+	// Username is the user the channels are served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetPodcastChannelsResponse is the response for GetChannels.
+type GetPodcastChannelsResponse struct {
+	// Channels is the list of podcast channels.
+	Channels []PodcastChannel `json:"channels"`
+}
+
+// GetPodcastEpisodeRequest is the request for GetEpisode.
+type GetPodcastEpisodeRequest struct {
+	// ID is the podcast episode ID.
+	ID string `json:"id"`
+	// Username is the user the episode is served to, when known, so
+	// per-user progress can be filled in.
+	Username string `json:"username,omitempty"`
+}
+
+// GetPodcastEpisodeResponse is the response for GetEpisode.
+type GetPodcastEpisodeResponse struct {
+	// Episode is the requested podcast episode.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
 }
 
 // PodcastChannel represents a podcast channel (RSS feed subscription).
@@ -199,6 +201,45 @@ type PodcastEpisode struct {
 	Suffix string `json:"suffix,omitempty"`
 	// Path is the relative path of the downloaded file, if available.
 	Path string `json:"path,omitempty"`
+	// PositionMs is the user's playback position in milliseconds, as
+	// reported through reportPlayback. Plugins serving multiple users keep
+	// this per account.
+	PositionMs int64 `json:"positionMs,omitempty"`
+	// Played is true when the user finished listening to the episode.
+	Played bool `json:"played,omitempty"`
+}
+
+// RefreshPodcastsRequest is the request for RefreshChannels.
+type RefreshPodcastsRequest struct {
+	// ChannelIDs is the list of channel IDs to refresh. When empty, the plugin
+	// should refresh all channels.
+	ChannelIDs []string `json:"channelIds,omitempty"`
+}
+
+// RefreshPodcastsResponse is the response for RefreshChannels.
+type RefreshPodcastsResponse struct {
+	// Refreshed is the list of channel IDs that were refreshed.
+	Refreshed []string `json:"refreshed,omitempty"`
+}
+
+// SetEpisodeProgressRequest is the request for SetEpisodeProgress.
+type SetEpisodeProgressRequest struct {
+	// EpisodeID is the episode ID the progress belongs to.
+	EpisodeID string `json:"episodeId"`
+	// Username is the user the progress belongs to, so the listen state can
+	// be kept per account.
+	Username string `json:"username"`
+	// PositionMs is the playback position in milliseconds. 0 means the
+	// episode was not started, or was finished.
+	PositionMs int64 `json:"positionMs"`
+	// Played is true when the user finished the episode.
+	Played bool `json:"played"`
+}
+
+// SetEpisodeProgressResponse is the response for SetEpisodeProgress.
+type SetEpisodeProgressResponse struct {
+	// Episode is the updated episode, when the plugin returns it.
+	Episode *PodcastEpisode `json:"episode,omitempty"`
 }
 
 // Podcast is the marker interface for podcast plugins.
@@ -209,7 +250,7 @@ type PodcastEpisode struct {
 // downloading episodes. Navidrome maps the plugin's data to the Subsonic
 // podcast endpoints (getPodcasts, getNewestPodcasts, createPodcastChannel,
 // refreshPodcasts, downloadPodcastEpisode, deletePodcastChannel,
-// deletePodcastEpisode).
+// deletePodcastEpisode, getPodcastEpisode).
 //
 // Plugins implementing this capability can choose which methods to implement.
 // GetChannels and GetChannel are required to serve getPodcasts; the remaining
@@ -218,23 +259,23 @@ type PodcastEpisode struct {
 // implemented to the API layer.
 type Podcast interface{}
 
-// GetChannelsProvider provides the GetChannels function.
-type GetChannelsProvider interface {
+// ChannelsProvider provides the GetChannels function.
+type ChannelsProvider interface {
 	GetChannels(GetPodcastChannelsRequest) (*GetPodcastChannelsResponse, error)
 }
 
-// GetChannelProvider provides the GetChannel function.
-type GetChannelProvider interface {
+// ChannelProvider provides the GetChannel function.
+type ChannelProvider interface {
 	GetChannel(GetPodcastChannelRequest) (*GetPodcastChannelResponse, error)
 }
 
-// GetNewestEpisodesProvider provides the GetNewestEpisodes function.
-type GetNewestEpisodesProvider interface {
+// NewestEpisodesProvider provides the GetNewestEpisodes function.
+type NewestEpisodesProvider interface {
 	GetNewestEpisodes(GetNewestEpisodesRequest) (*GetNewestEpisodesResponse, error)
 }
 
-// GetEpisodeProvider provides the GetEpisode function.
-type GetEpisodeProvider interface {
+// EpisodeProvider provides the GetEpisode function.
+type EpisodeProvider interface {
 	GetEpisode(GetPodcastEpisodeRequest) (*GetPodcastEpisodeResponse, error)
 }
 
@@ -261,6 +302,11 @@ type DeleteChannelProvider interface {
 // DeleteEpisodeProvider provides the DeleteEpisode function.
 type DeleteEpisodeProvider interface {
 	DeleteEpisode(DeletePodcastEpisodeRequest) (*DeletePodcastEpisodeResponse, error)
+}
+
+// SetEpisodeProgressProvider provides the SetEpisodeProgress function.
+type SetEpisodeProgressProvider interface {
+	SetEpisodeProgress(SetEpisodeProgressRequest) (*SetEpisodeProgressResponse, error)
 }
 
 // NotImplementedCode is the standard return code for unimplemented functions.
