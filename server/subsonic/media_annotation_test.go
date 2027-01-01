@@ -219,18 +219,18 @@ var _ = Describe("MediaAnnotationController", func() {
 			}))
 		})
 
-		It("marks the episode played on stop only past the scrobble threshold", func() {
-			done := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=200000", "state=stopped")
+		It("marks the episode played on stop only once 90% is listened to", func() {
+			done := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=280000", "state=stopped")
 			_, err := router.ReportPlayback(done)
 			Expect(err).ToNot(HaveOccurred())
 
-			partial := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=10000", "state=stopped")
+			partial := newPodcastEpisodeRequest("mediaId=ep-1", "mediaType=podcast", "positionMs=200000", "state=stopped")
 			_, err = router.ReportPlayback(partial)
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(podcastEngine.progressCalls).To(ConsistOf(
-				episodeProgressCall{episodeID: "ep-1", positionMs: 200000, played: true},
-				episodeProgressCall{episodeID: "ep-1", positionMs: 10000, played: false},
+				episodeProgressCall{episodeID: "ep-1", positionMs: 280000, played: true},
+				episodeProgressCall{episodeID: "ep-1", positionMs: 200000, played: false},
 			))
 		})
 

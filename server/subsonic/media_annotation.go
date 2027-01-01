@@ -377,7 +377,7 @@ func (api *Router) markEpisodePlayed(ctx context.Context, id string) {
 
 // reportEpisodeProgress turns a playback report for a podcast episode into the
 // episode's listen state: the position while listening, and played once the
-// user got as far as the scrobble threshold.
+// user listened to at least 90% of the episode.
 func (api *Router) reportEpisodeProgress(ctx context.Context, episode capabilities.PodcastEpisode, positionMs int64, state string) {
 	switch state {
 	case scrobbler.StatePlaying, scrobbler.StatePaused:
@@ -386,8 +386,7 @@ func (api *Router) reportEpisodeProgress(ctx context.Context, episode capabiliti
 		}
 	case scrobbler.StateStopped:
 		durationMs := int64(episode.Duration) * 1000
-		threshold := min(durationMs*50/100, 240_000)
-		played := positionMs >= threshold
+		played := positionMs >= durationMs*90/100
 		if err := api.podcast.SetEpisodeProgress(ctx, episode.ID, positionMs, played); err != nil {
 			log.Debug(ctx, "Could not record the episode position", "id", episode.ID, err)
 		}
