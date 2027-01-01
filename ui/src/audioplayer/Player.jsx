@@ -91,11 +91,13 @@ const PlayerInstance = () => {
           'playing',
           reportMediaType(),
         )
-        subsonic.savePlayQueue(
-          serverQueueIds(),
-          heartbeatTrackId,
-          lastPositionMsRef.current,
-        )
+        subsonic
+          .savePlayQueue(
+            serverQueueIds(),
+            heartbeatTrackId,
+            lastPositionMsRef.current,
+          )
+          .catch(() => {})
       }
     },
     heartbeatTrackId ? config.playbackReportIntervalMs : null,
@@ -388,7 +390,9 @@ const PlayerInstance = () => {
                   mediaType,
                 ),
               )
-            subsonic.savePlayQueue(serverQueueIds(), info.trackId, posMs)
+            subsonic
+              .savePlayQueue(serverQueueIds(), info.trackId, posMs)
+              .catch(() => {})
             setCurrentTrackId(info.trackId)
           } else {
             subsonic.reportPlayback(info.trackId, posMs, 'playing', mediaType)
@@ -439,7 +443,9 @@ const PlayerInstance = () => {
           'paused',
           info.isPodcast ? 'podcast' : 'song',
         )
-        subsonic.savePlayQueue(serverQueueIds(), currentTrackId, posMs)
+        subsonic
+          .savePlayQueue(serverQueueIds(), currentTrackId, posMs)
+          .catch(() => {})
       }
       setHeartbeatTrackId(null)
     },

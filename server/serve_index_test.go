@@ -319,3 +319,6 @@ func (f *fakePodcastEngine) DownloadEpisode(context.Context, string) (*capabilit
 }
 func (f *fakePodcastEngine) DeleteChannel(context.Context, string) error { return nil }
 func (f *fakePodcastEngine) DeleteEpisode(context.Context, string) error { return nil }
+func (f *fakePodcastEngine) SetEpisodeProgress(context.Context, string, int64, bool) error {
+	return nil
+}
