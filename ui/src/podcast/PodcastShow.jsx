@@ -26,6 +26,8 @@ import RefreshIcon from '@material-ui/icons/Refresh'
 import CloudDownloadIcon from '@material-ui/icons/CloudDownload'
 import DeleteIcon from '@material-ui/icons/Delete'
 import FilterListIcon from '@material-ui/icons/FilterList'
+import CheckCircleIcon from '@material-ui/icons/CheckCircle'
+import CheckCircleOutlinedIcon from '@material-ui/icons/CheckCircleOutlined'
 import subsonic from '../subsonic'
 import {
   podcastCoverUrl,
@@ -33,6 +35,8 @@ import {
   episodeStatus,
   isDownloaded,
   isError,
+  isPlayed,
+  resumePositionSeconds,
   formatEpisodeDate,
 } from './helper'
 import { SafeHTML } from '../common/SafeHTML'
@@ -244,6 +248,25 @@ const PodcastShow = () => {
     }
   }
 
+  // The server is the source of truth for the listen state: scrobble marks
+  // the episode played, and an OpenSubsonic reportPlayback stop at position 0
+  // marks it back unplayed, so the state follows the account across devices.
+  const handleTogglePlayed = async (ep) => {
+    try {
+      if (isPlayed(ep)) {
+        await subsonic.markPodcastEpisodeUnplayed(ep.id)
+      } else {
+        await subsonic.markPodcastEpisodePlayed(ep.id)
+      }
+      notify('message.podcastListenStateUpdated', 'success')
+      await load()
+    } catch (e) {
+      notify(e.message || 'message.podcastListenStateError', {
+        type: 'warning',
+      })
+    }
+  }
+
   if (loading) {
     return (
       <Card className={classes.root}>
@@ -386,6 +409,15 @@ const PodcastShow = () => {
                       <span className={classes.episodeTitleText}>
                         {ep.title}
                       </span>
+                      {isPlayed(ep) && (
+                        <Typography
+                          component="span"
+                          className={classes.statusChip}
+                          color="primary"
+                        >
+                          {translate('resources.podcast.status.played')}
+                        </Typography>
+                      )}
                       <Typography
                         component="span"
                         className={classes.statusChip}
@@ -397,12 +429,31 @@ const PodcastShow = () => {
                     <span className={classes.episodeMeta}>
                       {formatEpisodeDate(ep.publishDate)}
                       {ep.duration > 0 && ` · ${formatDuration(ep.duration)}`}
+                      {resumePositionSeconds(ep) > 0 &&
+                        ` · ${translate('resources.podcast.resumeAt', {
+                          position: formatDuration(resumePositionSeconds(ep)),
+                        })}`}
                     </span>
                   </span>
                 }
               />
               <ListItemSecondaryAction>
                 <div className={classes.episodeActions}>
+                  <Tooltip
+                    title={translate(
+                      isPlayed(ep)
+                        ? 'resources.podcast.actions.markUnplayed'
+                        : 'resources.podcast.actions.markPlayed',
+                    )}
+                  >
+                    <IconButton onClick={() => handleTogglePlayed(ep)}>
+                      {isPlayed(ep) ? (
+                        <CheckCircleIcon />
+                      ) : (
+                        <CheckCircleOutlinedIcon />
+                      )}
+                    </IconButton>
+                  </Tooltip>
                   <Tooltip title={translate('resources.podcast.actions.play')}>
                     <div>
                       <IconButton

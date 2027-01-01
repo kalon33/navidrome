@@ -64,6 +64,11 @@ const PlayerInstance = () => {
 
   currentTrackIdRef.current = currentTrackId
 
+  // OpenSubsonic reportPlayback mediaType: podcast episodes are reported as
+  // podcasts, everything else as songs.
+  const reportMediaType = () =>
+    playerStateRef.current?.current?.isPodcast ? 'podcast' : 'song'
+
   useInterval(
     () => {
       if (heartbeatTrackId && !stoppedRef.current) {
@@ -71,6 +76,7 @@ const PlayerInstance = () => {
           heartbeatTrackId,
           lastPositionMsRef.current,
           'playing',
+          reportMediaType(),
         )
       }
     },
@@ -181,17 +187,14 @@ const PlayerInstance = () => {
     }
 
     const handlePageHide = () => {
-      if (
-        currentTrackIdRef.current &&
-        !playerState.current?.isRadio &&
-        !playerState.current?.isPodcast
-      ) {
+      if (currentTrackIdRef.current && !playerState.current?.isRadio) {
         stoppedRef.current = true
         try {
           subsonic.reportPlaybackKeepalive(
             currentTrackIdRef.current,
             lastPositionMsRef.current,
             'stopped',
+            playerState.current?.isPodcast ? 'podcast' : 'song',
           )
         } catch {
           // fetch/sendBeacon may throw; ignore
@@ -297,19 +300,25 @@ const PlayerInstance = () => {
       if (info.duration) {
         const song = info.song
         document.title = `${song.title} - ${song.artist} - Navidrome`
-        if (!info.isRadio && !info.isPodcast) {
+        if (!info.isRadio) {
           const posMs = Math.floor(info.currentTime * 1000)
+          const mediaType = info.isPodcast ? 'podcast' : 'song'
           lastPositionMsRef.current = posMs
           const isNewTrack = info.trackId !== currentTrackId
           if (isNewTrack) {
             subsonic
-              .reportPlayback(info.trackId, posMs, 'starting')
+              .reportPlayback(info.trackId, posMs, 'starting', mediaType)
               .then(() =>
-                subsonic.reportPlayback(info.trackId, posMs, 'playing'),
+                subsonic.reportPlayback(
+                  info.trackId,
+                  posMs,
+                  'playing',
+                  mediaType,
+                ),
               )
             setCurrentTrackId(info.trackId)
           } else {
-            subsonic.reportPlayback(info.trackId, posMs, 'playing')
+            subsonic.reportPlayback(info.trackId, posMs, 'playing', mediaType)
           }
           setHeartbeatTrackId(info.trackId)
         }
@@ -333,11 +342,12 @@ const PlayerInstance = () => {
   )
 
   const onAudioPlayTrackChange = useCallback(() => {
-    if (currentTrackId && !playerStateRef.current?.current?.isPodcast) {
+    if (currentTrackId && !playerStateRef.current?.current?.isRadio) {
       subsonic.reportPlayback(
         currentTrackId,
         lastPositionMsRef.current,
         'stopped',
+        reportMediaType(),
       )
     }
     setHeartbeatTrackId(null)
@@ -347,10 +357,15 @@ const PlayerInstance = () => {
   const onAudioPause = useCallback(
     (info) => {
       dispatch(currentPlaying(info))
-      if (!info.isRadio && !info.isPodcast && currentTrackId) {
+      if (!info.isRadio && currentTrackId) {
         const posMs = Math.floor(info.currentTime * 1000)
         lastPositionMsRef.current = posMs
-        subsonic.reportPlayback(currentTrackId, posMs, 'paused')
+        subsonic.reportPlayback(
+          currentTrackId,
+          posMs,
+          'paused',
+          info.isPodcast ? 'podcast' : 'song',
+        )
       }
       setHeartbeatTrackId(null)
     },
@@ -359,9 +374,14 @@ const PlayerInstance = () => {
 
   const onAudioEnded = useCallback(
     (currentPlayId, audioLists, info) => {
-      if (currentTrackId && !info.isRadio && !info.isPodcast) {
+      if (currentTrackId && !info.isRadio) {
         const posMs = Math.floor((info.duration || 0) * 1000)
-        subsonic.reportPlayback(currentTrackId, posMs, 'stopped')
+        subsonic.reportPlayback(
+          currentTrackId,
+          posMs,
+          'stopped',
+          info.isPodcast ? 'podcast' : 'song',
+        )
       }
       setHeartbeatTrackId(null)
       setCurrentTrackId(null)
@@ -408,15 +428,12 @@ const PlayerInstance = () => {
 
   const onBeforeDestroy = useCallback(() => {
     return new Promise((resolve, reject) => {
-      if (
-        currentTrackId &&
-        !playerStateRef.current?.current?.isRadio &&
-        !playerStateRef.current?.current?.isPodcast
-      ) {
+      if (currentTrackId && !playerStateRef.current?.current?.isRadio) {
         subsonic.reportPlayback(
           currentTrackId,
           lastPositionMsRef.current,
           'stopped',
+          reportMediaType(),
         )
       }
       setHeartbeatTrackId(null)

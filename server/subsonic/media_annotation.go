@@ -386,7 +386,7 @@ func (api *Router) reportEpisodeProgress(ctx context.Context, episode capabiliti
 		}
 	case scrobbler.StateStopped:
 		durationMs := int64(episode.Duration) * 1000
-		played := positionMs >= durationMs*90/100
+		played := durationMs > 0 && positionMs >= durationMs*90/100
 		if err := api.podcast.SetEpisodeProgress(ctx, episode.ID, positionMs, played); err != nil {
 			log.Debug(ctx, "Could not record the episode position", "id", episode.ID, err)
 		}

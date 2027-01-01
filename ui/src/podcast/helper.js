@@ -21,6 +21,14 @@ export const isPlayable = (ep) => {
 
 export const isError = (ep) => episodeStatus(ep) === 'error'
 
+// The account's listen state for the episode (Navidrome podcast extension).
+export const isPlayed = (ep) => ep?.played === true
+
+export const resumePositionSeconds = (ep) => {
+  if (!ep || isPlayed(ep) || !ep.positionMs) return 0
+  return Math.round(ep.positionMs / 1000)
+}
+
 export const formatEpisodeDate = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)

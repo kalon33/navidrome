@@ -234,6 +234,24 @@ var _ = Describe("MediaAnnotationController", func() {
 			))
 		})
 
+		It("marks a stopped report at position 0 as not played", func() {
+			// An episode with no known duration cannot pass the 90% threshold,
+			// so a zero-position stop always means "not listened to".
+			podcastEngine.episode = &capabilities.PodcastEpisode{
+				ID:        "ep-2",
+				ChannelID: "ch-1",
+				Title:     "Episode 2",
+			}
+			r := newPodcastEpisodeRequest("mediaId=ep-2", "mediaType=podcast", "positionMs=0", "state=stopped")
+
+			_, err := router.ReportPlayback(r)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(podcastEngine.progressCalls).To(ConsistOf(episodeProgressCall{
+				episodeID: "ep-2", positionMs: 0, played: false,
+			}))
+		})
+
 		It("returns data not found when the episode does not exist", func() {
 			podcastEngine.episode = nil
 			r := newPodcastEpisodeRequest("mediaId=ep-9", "mediaType=podcast", "positionMs=0", "state=playing")

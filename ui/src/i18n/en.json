@@ -491,7 +491,9 @@
         "play": "Play",
         "playAll": "Play All",
         "addToQueue": "Add to Queue",
-        "download": "Download"
+        "download": "Download",
+        "markPlayed": "Mark as played",
+        "markUnplayed": "Mark as unplayed"
       },
       "status": {
         "new": "New",
@@ -500,12 +502,14 @@
         "completed": "Available",
         "error": "Error",
         "skipped": "Skipped",
-        "deleted": "Deleted"
+        "deleted": "Deleted",
+        "played": "Played"
       },
       "filter": {
         "all": "All episodes",
         "downloaded": "Downloaded only"
-      }
+      },
+      "resumeAt": "Resume at %{position}"
     }
   },
   "ra": {
@@ -712,7 +716,9 @@
     "podcastDownloadStarted": "Download started",
     "podcastDownloadError": "Error downloading episode",
     "podcastEpisodeDeleted": "Episode deleted",
-    "queueAdded": "Added to queue"
+    "queueAdded": "Added to queue",
+    "podcastListenStateUpdated": "Listen state updated",
+    "podcastListenStateError": "Error updating listen state"
   },
   "menu": {
     "library": "Library",

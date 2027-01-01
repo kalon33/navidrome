@@ -53,14 +53,24 @@ const withCurrentCredentials = (value) => {
 
 const ping = () => httpClient(url('ping'))
 
-const reportPlaybackUrl = (mediaId, positionMs, state) =>
-  url('reportPlayback', null, { mediaId, mediaType: 'song', positionMs, state })
+const reportPlaybackUrl = (mediaId, positionMs, state, mediaType = 'song') =>
+  url('reportPlayback', null, {
+    mediaId,
+    mediaType,
+    positionMs,
+    state,
+  })
 
-const reportPlayback = (mediaId, positionMs, state) =>
-  httpClient(reportPlaybackUrl(mediaId, positionMs, state))
+const reportPlayback = (mediaId, positionMs, state, mediaType = 'song') =>
+  httpClient(reportPlaybackUrl(mediaId, positionMs, state, mediaType))
 
-const reportPlaybackKeepalive = (mediaId, positionMs, state) => {
-  const u = reportPlaybackUrl(mediaId, positionMs, state)
+const reportPlaybackKeepalive = (
+  mediaId,
+  positionMs,
+  state,
+  mediaType = 'song',
+) => {
+  const u = reportPlaybackUrl(mediaId, positionMs, state, mediaType)
   if (u) {
     fetch(baseUrl(u), {
       keepalive: true,
@@ -68,6 +78,9 @@ const reportPlaybackKeepalive = (mediaId, positionMs, state) => {
     })
   }
 }
+
+const scrobble = (id) =>
+  httpClient(url('scrobble', null, { id, submission: true })).then(requireOk)
 
 const star = (id) => httpClient(url('star', id))
 
@@ -226,6 +239,14 @@ const deletePodcastChannel = (id) =>
 const deletePodcastEpisode = (id) =>
   httpClient(url('deletePodcastEpisode', null, { id })).then(requireOk)
 
+// OpenSubsonic reportPlayback covers podcasts through mediaType=podcast; the
+// server derives the account's listen state from the reports, so a stop at
+// position 0 clears the played flag.
+const markPodcastEpisodePlayed = (id) => scrobble(id)
+
+const markPodcastEpisodeUnplayed = (id) =>
+  reportPlayback(id, 0, 'stopped', 'podcast')
+
 export default {
   url,
   withCurrentCredentials,
@@ -251,6 +272,8 @@ export default {
   downloadPodcastEpisode,
   deletePodcastChannel,
   deletePodcastEpisode,
+  markPodcastEpisodePlayed,
+  markPodcastEpisodeUnplayed,
   getAlbumInfo,
   getArtistInfo,
   getTopSongs,
