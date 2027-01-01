@@ -20,6 +20,7 @@ import AudioTitle from './AudioTitle'
 import {
   clearQueue,
   currentPlaying,
+  playTracks,
   refreshQueue,
   setPlayMode,
   setTranscodingProfile,
@@ -69,6 +70,18 @@ const PlayerInstance = () => {
   const reportMediaType = () =>
     playerStateRef.current?.current?.isPodcast ? 'podcast' : 'song'
 
+  // The queue's library songs, as savePlayQueue ids. Podcasts and radios are
+  // not library media files, so they stay out of the server-side queue.
+  const serverQueueIds = () =>
+    (playerStateRef.current?.queue || [])
+      .filter((item) => !item.isRadio && !item.isPodcast)
+      .map((item) => item.trackId)
+      .filter(Boolean)
+
+  // The position (ms) to seek to when a queue restored from the server
+  // starts playing, until the first play event consumes it.
+  const restoreSeekRef = useRef(null)
+
   useInterval(
     () => {
       if (heartbeatTrackId && !stoppedRef.current) {
@@ -77,6 +90,11 @@ const PlayerInstance = () => {
           lastPositionMsRef.current,
           'playing',
           reportMediaType(),
+        )
+        subsonic.savePlayQueue(
+          serverQueueIds(),
+          heartbeatTrackId,
+          lastPositionMsRef.current,
         )
       }
     },
@@ -200,6 +218,21 @@ const PlayerInstance = () => {
           // fetch/sendBeacon may throw; ignore
         }
       }
+      const queueIds = (playerStateRef.current?.queue || [])
+        .filter((item) => !item.isRadio && !item.isPodcast)
+        .map((item) => item.trackId)
+        .filter(Boolean)
+      if (queueIds.length > 0) {
+        try {
+          subsonic.savePlayQueueKeepalive(
+            queueIds,
+            currentTrackIdRef.current,
+            lastPositionMsRef.current,
+          )
+        } catch {
+          // fetch/sendBeacon may throw; ignore
+        }
+      }
     }
 
     window.addEventListener('beforeunload', handleBeforeUnload)
@@ -209,6 +242,35 @@ const PlayerInstance = () => {
       window.removeEventListener('pagehide', handlePageHide)
     }
   }, [playerState, audioInstance])
+
+  useEffect(() => {
+    // The web UI keeps no queue across reloads: when the account saved one on
+    // the server (Subsonic getPlayQueue, written by this player and other
+    // clients alike), load it so playback follows the user across devices.
+    if (!authenticated || playerStateRef.current?.queue?.length) return
+    let cancelled = false
+    subsonic
+      .getPlayQueue()
+      .then((playQueue) => {
+        if (cancelled || !playQueue) return
+        const entries = playQueue.entry
+        const list = Array.isArray(entries) ? entries : [entries]
+        const data = {}
+        list.forEach((entry) => {
+          if (entry?.id) data[entry.id] = entry
+        })
+        const ids = Object.keys(data)
+        if (ids.length === 0) return
+        const currentId = playQueue.current
+        restoreSeekRef.current =
+          currentId && data[currentId] ? playQueue.position || 0 : 0
+        dispatch(playTracks(data, ids, currentId))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [authenticated, dispatch])
 
   const defaultOptions = useMemo(
     () => ({
@@ -305,6 +367,16 @@ const PlayerInstance = () => {
           const mediaType = info.isPodcast ? 'podcast' : 'song'
           lastPositionMsRef.current = posMs
           const isNewTrack = info.trackId !== currentTrackId
+          const seekOnRestore = restoreSeekRef.current
+          if (seekOnRestore != null) {
+            restoreSeekRef.current = null
+            try {
+              audioInstance.currentTime = seekOnRestore / 1000
+              lastPositionMsRef.current = seekOnRestore
+            } catch {
+              // Seeking before the metadata is loaded; the position is lost.
+            }
+          }
           if (isNewTrack) {
             subsonic
               .reportPlayback(info.trackId, posMs, 'starting', mediaType)
@@ -316,6 +388,7 @@ const PlayerInstance = () => {
                   mediaType,
                 ),
               )
+            subsonic.savePlayQueue(serverQueueIds(), info.trackId, posMs)
             setCurrentTrackId(info.trackId)
           } else {
             subsonic.reportPlayback(info.trackId, posMs, 'playing', mediaType)
@@ -338,7 +411,7 @@ const PlayerInstance = () => {
         }
       }
     },
-    [context, dispatch, showNotifications, currentTrackId],
+    [context, dispatch, showNotifications, currentTrackId, audioInstance],
   )
 
   const onAudioPlayTrackChange = useCallback(() => {
@@ -366,6 +439,7 @@ const PlayerInstance = () => {
           'paused',
           info.isPodcast ? 'podcast' : 'song',
         )
+        subsonic.savePlayQueue(serverQueueIds(), currentTrackId, posMs)
       }
       setHeartbeatTrackId(null)
     },

@@ -247,6 +247,34 @@ const markPodcastEpisodePlayed = (id) => scrobble(id)
 const markPodcastEpisodeUnplayed = (id) =>
   reportPlayback(id, 0, 'stopped', 'podcast')
 
+// The account's play queue (Subsonic 1.12.0), so playback follows the user
+// across devices and clients.
+const getPlayQueue = () =>
+  httpClient(url('getPlayQueue')).then((resp) => {
+    const data = requireOk(resp)
+    return data.playQueue
+  })
+
+const savePlayQueueUrl = (ids, currentId, positionMs) =>
+  url('savePlayQueue', null, {
+    id: ids,
+    current: currentId,
+    position: positionMs,
+  })
+
+const savePlayQueue = (ids, currentId, positionMs) =>
+  httpClient(savePlayQueueUrl(ids, currentId, positionMs)).then(requireOk)
+
+const savePlayQueueKeepalive = (ids, currentId, positionMs) => {
+  const u = savePlayQueueUrl(ids, currentId, positionMs)
+  if (u) {
+    fetch(baseUrl(u), {
+      keepalive: true,
+      headers: { [clientUniqueIdHeader]: clientUniqueId },
+    })
+  }
+}
+
 export default {
   url,
   withCurrentCredentials,
@@ -274,6 +302,9 @@ export default {
   deletePodcastEpisode,
   markPodcastEpisodePlayed,
   markPodcastEpisodeUnplayed,
+  getPlayQueue,
+  savePlayQueue,
+  savePlayQueueKeepalive,
   getAlbumInfo,
   getArtistInfo,
   getTopSongs,
